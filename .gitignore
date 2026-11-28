@@ -1,0 +1,8 @@
+# 音频与本地数据不进仓库 
+*.mp3 
+*.flac 
+*.wav 
+*.m4a 
+*.ape 
+*.lrc 
+__pycache__/ 

@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a0a0b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>黑白音乐</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="assets/icon-180.png">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="logo" aria-hidden="true">◐</span>
+    <span class="name">黑白音乐</span>
+  </div>
+  <div class="meta" id="meta">正在载入曲库…</div>
+</header>
+
+<div class="content">
+  <main class="list-wrap" id="listWrap">
+    <div class="list-head">
+      <span class="col-idx">#</span>
+      <span class="col-title">歌曲</span>
+      <span class="col-like">喜欢</span>
+    </div>
+    <div class="viewport" id="viewport">
+      <div class="spacer" id="spacer">
+        <div class="rows" id="rows"></div>
+      </div>
+    </div>
+    <div class="empty" id="empty" hidden></div>
+  </main>
+
+  <aside class="lyrics" id="lyricsPanel">
+    <div class="lyrics-head">
+      <button class="lyrics-close" id="lyricsClose" title="回到歌曲列表">‹ 歌曲</button>
+      <span>歌词</span>
+      <div class="ly-offset">
+        <button id="lyMinus" title="歌词提前 0.2 秒">−</button>
+        <button id="lyOffsetVal" title="点一下复位校准">0.0s</button>
+        <button id="lyPlus" title="歌词延后 0.2 秒">＋</button>
+        <button id="lyCal" title="校准歌词与歌声的偏差">校准</button>
+      </div>
+      <div class="ly-cal" id="lyCalPop" hidden>
+        <button class="ly-tap" id="lyTap">
+          <b>打拍对齐</b>
+          <em>听到新的一句开口就点一下，点 3 下即准</em>
+        </button>
+        <div class="ly-cal-foot">
+          <span id="lyCalInfo">这首还没校准</span>
+          <button class="text-btn" id="lyCalAuto">自动测</button>
+          <button class="text-btn" id="lyReset">复位</button>
+        </div>
+      </div>
+    </div>
+    <div class="lyrics-body" id="lyricsBody">
+      <div class="lyrics-hint" id="lyricsHint">播放歌曲后显示歌词</div>
+    </div>
+  </aside>
+</div>
+
+  <div class="ktv" id="ktvBar" hidden>
+    <div class="ktv-cur" id="ktvCur"></div>
+    <div class="ktv-next" id="ktvNext"></div>
+  </div>
+
+  <footer class="player">
+  <div class="now">
+    <div class="now-title" id="nowTitle">未在播放</div>
+    <div class="now-artist" id="nowArtist">&nbsp;</div>
+  </div>
+
+  <div class="controls">
+    <div class="buttons">
+      <button id="btnPrev" class="icon" title="上一首" aria-label="上一首">
+        <svg viewBox="0 0 24 24"><path d="M7 5h2v14H7zM20 5v14l-9-7z"/></svg>
+      </button>
+      <button id="btnPlay" class="icon play" title="播放 / 暂停（空格）" aria-label="播放或暂停">
+        <svg viewBox="0 0 24 24" fill="currentColor">
+          <g class="p-play"><path d="M8 5v14l11-7z"/></g>
+          <g class="p-pause"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></g>
+        </svg>
+      </button>
+      <button id="btnNext" class="icon" title="下一首" aria-label="下一首">
+        <svg viewBox="0 0 24 24"><path d="M15 5h2v14h-2zM4 5l9 7-9 7z"/></svg>
+      </button>
+    </div>
+    <div class="progress-row">
+      <span class="time" id="curTime">0:00</span>
+      <div class="bar" id="bar" role="slider" aria-label="播放进度" tabindex="0">
+        <div class="bar-fill" id="barFill"></div>
+      </div>
+      <span class="time" id="durTime">0:00</span>
+    </div>
+  </div>
+
+  <div class="side">
+    <button id="btnLike" class="icon like" title="喜欢这首歌 / 取消" aria-label="喜欢">
+      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 21s-7.5-4.6-9.4-9A5.4 5.4 0 0 1 12 6.5 5.4 5.4 0 0 1 21.4 12c-1.9 4.4-9.4 9-9.4 9z"/></svg>
+    </button>
+    <button id="btnAll" class="text-btn" title="回到全部歌曲" hidden>全部</button>
+    <button id="btnLyrics" class="text-btn" title="歌词（也可以左右滑动切换）">歌词</button>
+    <button id="btnSettings" class="text-btn" title="设置">设置</button>
+    <button id="btnMode" class="mode" title="播放模式">顺序播放</button>
+    <div class="volume" title="音量">
+      <svg viewBox="0 0 24 24" class="vicon"><path d="M4 9h3l4-4v14l-4-4H4z"/></svg>
+      <div class="bar small" id="volBar"><div class="bar-fill" id="volFill"></div></div>
+    </div>
+
+    <!-- 不常用的入口收进设置，这里的按钮只作为触发点保留 -->
+    <div style="display:none">
+      <button id="btnLocal" class="text-btn">选歌</button>
+      <button id="btnFx" class="text-btn">音效</button>
+      <button id="btnVoice" class="text-btn voice-btn">语音</button>
+      <button id="btnSpace" class="text-btn">空间</button>
+      <button id="btnOut" class="text-btn">输出</button>
+      <button id="btnScan" class="text-btn">扫描</button>
+      <button id="btnImport" class="text-btn">导入歌单</button>
+      <button id="btnDav" class="text-btn">网盘</button>
+    </div>
+  </div>
+
+  <div class="settings" id="settingsPop" hidden>
+    <div class="settings-head">
+      <span>设置</span>
+      <button class="lyrics-close" id="settingsClose" title="关闭">✕</button>
+    </div>
+
+    <div class="settings-body">
+      <div class="set-group">
+        <div class="set-title">曲库</div>
+        <button class="set-row" data-act="likes">
+          <span>我喜欢</span><em id="likesCount">0 首</em>
+        </button>
+        <button class="set-row" data-act="newpl">
+          <span>新建歌单</span><em>自己整理的播放列表</em>
+        </button>
+        <div id="plList"></div>
+        <button class="set-row" data-act="fetchly">
+          <span>批量抓取歌词</span><em id="lyricsMissing">统计中…</em>
+        </button>
+        <button class="set-row" data-act="local">
+          <span>选手机里的歌</span><em>存进手机，重开还在</em>
+        </button>
+        <button class="set-row" data-act="phonefolder">
+          <span>导入整个文件夹</span><em>音频 + 同名 .lrc 一起</em>
+        </button>
+        <button class="set-row" data-act="phonestat">
+          <span>手机曲库</span><em>统计中…</em>
+        </button>
+        <button class="set-row" data-act="scan">
+          <span>扫描本地目录</span><em>电脑上的文件夹或挂载盘</em>
+        </button>
+        <button class="set-row" data-act="import">
+          <span>导入歌单</span><em>链接 / CSV</em>
+        </button>
+        <button class="set-row" data-act="dav" id="setRowDav">
+          <span>网盘</span><em>百度网盘 / 阿里云盘（手机）</em>
+        </button>
+      </div>
+
+      <div class="set-group">
+        <div class="set-title">音效</div>
+        <button class="set-row" data-act="fx">
+          <span>音效预设</span><em>蝰蛇风格 8 个预设</em>
+        </button>
+        <button class="set-row" data-act="space">
+          <span>3D 空间音效</span><em>声源方位、绕转</em>
+        </button>
+        <button class="set-row" data-act="voice">
+          <span>语音播放</span><em>说话点歌、唤醒词</em>
+        </button>
+        <button class="set-row" data-act="out">
+          <span>输出设备</span><em>切到车载蓝牙等</em>
+        </button>
+      </div>
+
+      <div class="set-group">
+        <div class="set-title">显示</div>
+        <div class="set-row static">
+          <span>歌词字号</span>
+          <div class="seg" id="lySizeSeg">
+            <button data-size="small">小</button>
+            <button data-size="medium" class="on">中</button>
+            <button data-size="large">大</button>
+          </div>
+        </div>
+        <div class="set-row static">
+          <span>歌词提前</span>
+          <div class="seg" id="lyLeadSeg">
+            <button data-lead="0">0</button>
+            <button data-lead="0.2" class="on">0.2s</button>
+            <button data-lead="0.4">0.4s</button>
+            <button data-lead="0.6">0.6s</button>
+          </div>
+        </div>
+        <div class="set-row static" style="flex-direction:column;align-items:stretch;gap:8px">
+          <span>背景</span>
+          <div class="seg" id="bgSeg">
+            <button data-bg="black" class="on">纯黑</button>
+            <button data-bg="night">星空</button>
+            <button data-bg="aurora">极光</button>
+            <button data-bg="mist">雾灰</button>
+            <button data-bg="custom">图片</button>
+          </div>
+        </div>
+        <div class="set-row static" id="bgUrlRow" style="display:none;flex-direction:column;align-items:stretch;gap:8px">
+          <input id="bgUrl" class="set-input" type="text" spellcheck="false"
+                 placeholder="背景图片地址（http/https 或 data:）">
+          <button id="bgUrlApply" class="text-btn" style="align-self:flex-end">应用图片</button>
+        </div>
+      </div>
+
+      <div class="set-group">
+        <div class="set-title">其他</div>
+        <button class="set-row" data-act="tune">
+          <span>自动调音</span><em>车内实测生成补偿 EQ</em>
+        </button>
+        <button class="set-row" data-act="test">
+          <span>音效验收</span><em>24 项自动检查</em>
+        </button>
+        <div class="set-ver">黑白音乐 · 本地版</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="dav-pop" id="davPop" hidden>
+    <div class="fx-head">
+      <span>网盘</span>
+      <button class="lyrics-close" id="davClose" title="关闭">✕</button>
+    </div>
+
+    <p class="out-tip">
+      百度网盘、阿里云盘本身不支持 WebDAV。先在<b>电脑或路由器</b>上装一次 <b>Alist</b>，
+      在里面登录你的网盘（百度/阿里各扫一次码）。之后手机上只填下面三项。
+    </p>
+
+    <div class="dav-form">
+      <input id="ddBase" placeholder="Alist 地址，如 http://192.168.1.5:5244" inputmode="url">
+      <input id="ddUser" placeholder="Alist 用户名，默认 admin">
+      <input id="ddPass" type="password" placeholder="Alist 密码">
+      <button id="ddConnect" class="import-go">连接</button>
+    </div>
+
+    <p class="out-tip" id="ddTip">
+      第一次启动 Alist 会打印一个 <code>admin</code> 的初始密码；忘了可以在电脑上执行 <code>alist admin</code> 重设。
+      手机和 Alist 要在同一个 Wi-Fi 下。
+    </p>
+
+    <div class="dav-browse" id="davBrowse" hidden>
+      <div class="dav-bar">
+        <button id="davUp" class="text-btn">↑ 上一级</button>
+        <span id="davPath">/</span>
+      </div>
+      <div class="dav-list" id="davList"></div>
+    </div>
+  </div>
+
+  <div class="import-pop" id="importPop" hidden>
+    <div class="fx-head">
+      <span>导入歌单</span>
+      <button class="lyrics-close" id="importClose" title="关闭">✕</button>
+    </div>
+
+    <div class="import-form">
+      <input id="importUrl" type="text" spellcheck="false" autocomplete="off"
+             placeholder="粘贴 网易云 / QQ音乐 / 酷狗 歌单链接，或选 CSV 文件">
+      <button id="importGo" class="import-go">导入</button>
+    </div>
+
+    <div class="import-form" style="margin-top:8px">
+      <label class="import-file" for="importFile">
+        <input id="importFile" type="file" accept=".csv,text/csv" hidden>
+        <span>选择 CSV 歌单文件</span>
+      </label>
+      <button id="importTpl" class="text-btn" title="下载一份 CSV 模板">CSV 模板</button>
+    </div>
+
+    <div class="import-tip" id="importTip">支持 music.163.com/playlist?id=… 与 y.qq.com/n/ryqq/playlist/…；CSV 需含「歌名」「歌手」两列（表头或前两列都行）</div>
+
+    <div class="import-stat" id="importStat" hidden></div>
+    <div class="import-list" id="importList"></div>
+
+    <div class="import-foot" id="importFoot" hidden>
+      <button id="importTxt" class="text-btn">导出 CSV（全部）</button>
+      <button id="importMiss" class="text-btn">只导出缺失</button>
+    </div>
+  </div>
+
+  <div class="out-pop" id="outPop" hidden>
+    <div class="fx-head">
+      <span>输出设备</span>
+      <button id="outRefresh" class="text-btn">刷新</button>
+    </div>
+    <div class="out-list" id="outList"></div>
+    <p class="out-tip" id="outTip">
+      车载蓝牙要先在系统里配对连接，才会出现在上面。选带 <b>Stereo / A2DP</b> 的那个，
+      不要选 <b>Hands-Free</b>（那是单声道通话通道，音质差）。
+    </p>
+  </div>
+
+  <div class="scan-pop" id="scanPop" hidden>
+    <div class="fx-head">
+      <span>本地扫描</span>
+      <button id="scanClear" class="text-btn">清空已扫描</button>
+    </div>
+    <div class="import-form">
+      <button id="scanGo" class="import-go" style="flex:1">扫描全部磁盘</button>
+    </div>
+    <div class="scan-ext">
+      <span class="scan-ext-label">类型</span>
+      <div class="seg" id="scanExt">
+        <button data-ext="mp3" class="on">MP3</button>
+        <button data-ext="wav" class="on">WAV</button>
+        <button data-ext="flac" class="on">FLAC</button>
+        <button data-ext="ape" class="on">APE</button>
+        <button data-ext="m4a" class="on">M4A</button>
+      </div>
+    </div>
+    <div class="scan-stat" id="scanStat" hidden></div>
+    <p class="out-tip">
+      自动扫所有盘（跳过 Windows、Program Files 等系统目录），不用填路径。<br>
+      扫到的曲子追加到列表末尾，不会覆盖原曲库。
+    </p>
+  </div>
+
+  <div class="space-pop" id="spacePop" hidden>
+    <div class="fx-head">
+      <span>3D 空间音效</span>
+      <label class="switch"><input type="checkbox" id="spaceOn"><span>启用</span></label>
+    </div>
+
+    <div class="space-pad" id="spacePad">
+      <div class="space-ring r1"></div>
+      <div class="space-ring r2"></div>
+      <div class="space-dot" id="spaceDot"></div>
+      <span class="space-lbl l-n">前</span>
+      <span class="space-lbl l-s">后</span>
+      <span class="space-lbl l-w">左</span>
+      <span class="space-lbl l-e">右</span>
+    </div>
+
+    <div class="space-rows">
+      <label class="fx-row"><span>距离</span>
+        <input id="spaceDist" type="range" min="1" max="8" step="0.5" value="2">
+        <span class="val" id="spaceDistVal">2.0 m</span>
+      </label>
+      <label class="fx-row"><span>高度</span>
+        <input id="spaceElev" type="range" min="-45" max="45" step="5" value="0">
+        <span class="val" id="spaceElevVal">0°</span>
+      </label>
+      <label class="fx-row"><span>绕转</span>
+        <input id="spaceSpeed" type="range" min="0" max="60" step="5" value="0">
+        <span class="val" id="spaceSpeedVal">关</span>
+      </label>
+    </div>
+
+    <p class="out-tip">拖动圆盘改变声源方位。建议戴耳机——车载音响是立体声，前后方向会被压扁。</p>
+  </div>
+
+  <div class="fx-pop" id="fxPop" hidden>
+    <div class="fx-head">
+      <span>音效</span>
+      <label class="switch"><input type="checkbox" id="fxOn" checked><span>启用</span></label>
+    </div>
+
+    <div class="fx-presets" id="fxPresets"></div>
+
+    <div class="fx-eq" id="fxEq"></div>
+
+    <div class="fx-sliders" id="fxSliders"></div>
+
+    <div class="fx-foot">
+      <button id="fxUnlock" class="text-btn">微调</button>
+      <button id="fxReset" class="text-btn">复位</button>
+      <button id="fxTune" class="text-btn">自动调音</button>
+      <button id="fxTest" class="text-btn">验收</button>
+      <span class="fx-tip" id="fxTip">预设已锁定，防误触</span>
+    </div>
+  </div>
+  <div class="voice-bar" id="voiceBar" hidden>
+    <div class="voice-line">
+      <span class="voice-dot" aria-hidden="true"></span>
+      <span id="voiceText">在听…</span>
+      <button id="voiceClose" class="voice-x" title="关闭">✕</button>
+    </div>
+    <div class="voice-hint" id="voiceHint">可以说：播放晴天 / 下一首 / 大声一点 / 随机播放</div>
+    <label class="wake-row">
+      <input type="checkbox" id="voiceWake">
+      <span>常驻唤醒「你好小黑 / 你好小白」</span>
+    </label>
+    <input id="voiceInput" class="voice-input" type="text" spellcheck="false" autocomplete="off"
+           placeholder="没有麦克风？直接输入指令回车，例如：播放晴天">
+  </div>
+</footer>
+
+<audio id="audio" preload="metadata" crossorigin="anonymous"></audio>
+<input id="filePicker" type="file" accept="audio/*,.mp3,.wav,.flac,.m4a,.ape,.ogg" multiple hidden>
+  <input id="folderPicker" type="file" webkitdirectory directory multiple hidden>
+<script src="assets/fx-core.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>
