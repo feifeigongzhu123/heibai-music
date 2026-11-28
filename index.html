@@ -7,9 +7,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>黑白音乐</title>
-<link rel="manifest" href="manifest.webmanifest?v=202611281604">
+<link rel="manifest" href="manifest.webmanifest?v=202611281733">
 <link rel="apple-touch-icon" href="assets/icon-180.png">
-<link rel="stylesheet" href="assets/style.css?v=202611281604">
+<link rel="stylesheet" href="assets/style.css?v=202611281733">
 </head>
 <body>
 <header class="topbar">
@@ -248,8 +248,14 @@
     </div>
 
     <p class="out-tip">
-      百度网盘、阿里云盘本身不支持 WebDAV。先在<b>电脑或路由器</b>上装一次 <b>Alist</b>，
-      在里面登录你的网盘（百度/阿里各扫一次码）。之后手机上只填下面三项。
+      <b>只想手机上独立听歌？</b>不需要这里——设置 →「导入整个文件夹」，
+      歌直接存进手机，断网也能放。
+    </p>
+
+    <p class="out-tip">
+      网盘是<b>可选</b>的：百度、阿里都没有网页直连接口，所以要有一个常开的
+      <b>Alist</b> 做中转。它不一定在电脑上——路由器、NAS、云服务器都行，
+      也可以用 Termux 直接装在手机上。在这里填它的地址和账号即可。
     </p>
 
     <div class="dav-form">
@@ -260,8 +266,8 @@
     </div>
 
     <p class="out-tip" id="ddTip">
-      第一次启动 Alist 会打印一个 <code>admin</code> 的初始密码；忘了可以在电脑上执行 <code>alist admin</code> 重设。
-      手机和 Alist 要在同一个 Wi-Fi 下。
+      第一次启动 Alist 会打印一个 <code>admin</code> 的初始密码，忘了可以执行 <code>alist admin</code> 重设。
+      局域网里的 Alist 需要手机同一个 Wi-Fi；用 HTTPS 地址则在外网也能连。
     </p>
 
     <div class="dav-browse" id="davBrowse" hidden>
@@ -414,7 +420,7 @@
 <audio id="audio" preload="metadata" crossorigin="anonymous"></audio>
 <input id="filePicker" type="file" accept="audio/*,.mp3,.wav,.flac,.m4a,.ape,.ogg" multiple hidden>
   <input id="folderPicker" type="file" webkitdirectory directory multiple hidden>
-<script src="assets/fx-core.js?v=202611281604"></script>
-<script src="assets/app.js?v=202611281604"></script>
+<script src="assets/fx-core.js?v=202611281733"></script>
+<script src="assets/app.js?v=202611281733"></script>
 </body>
 </html>
