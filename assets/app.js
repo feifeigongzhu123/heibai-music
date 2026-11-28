@@ -3646,6 +3646,17 @@ async function ddFetch(url, opts, timeout = 10000) {
   }
 }
 
+/* 不带跨域要求的探测：只要 TCP 能到服务，就会拿到一个 opaque 响应。
+   它成功 = 网络通（问题在 CORS 头）；它超时 = 请求没到服务（代理/VPN/端口）。 */
+async function ddNoCors(base) {
+  try {
+    await ddFetch(base.replace(/\/+$/, '') + '/api/public/settings', { method: 'GET', mode: 'no-cors' }, 5000);
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
 function ddErrText(e) {
   if (!e) return '未知错误';
   if (e.name === 'AbortError') return '超时（服务没回应）';
@@ -3752,6 +3763,16 @@ async function ddConnect() {
       const allTimeout = tried.every(t => t.includes('超时'));
       const loop = /^https?:\/\/(127\.0\.0\.1|localhost|localhost:)/i.test(cands[0]);
       let tip = '都连不上：\n' + tried.join('\n');
+      // 分清“网络没通”还是“服务没给跨域头”
+      const reachable = await ddNoCors(cands[0]);
+      tip += reachable
+        ? '\n\n探测结论：本机端口能连通，但服务没返回跨域许可头（CORS）。\n'
+          + '· 确认这是 Alist/OpenList 服务（不是别的 App 占用了端口）\n'
+          + '· 换 localhost 或 App 里显示的确切地址再试'
+        : '\n\n探测结论：请求根本没到达本机服务。\n'
+          + '· 常见原因：手机开了代理 / VPN / 网络加速器，把本机请求转走了\n'
+          + '· 或 Alist 的端口不是这个（以 App 里显示的为准）';
+
       if (allTimeout && loop) {
         tip += '\n\n提示：这是安卓 Chrome 的“私有网络访问”策略拦下的——\n'
             + 'HTTPS 页面（github.io）不允许直接访问本机端口，换浏览器也一样。\n\n'
