@@ -3118,6 +3118,19 @@ function showLyricsHint(html, withFetch) {
   }
 }
 
+const ddCacheLrc = new Map();
+
+/* 从网盘同一目录取同名 .lrc */
+async function ddSidecarLrc(davPath) {
+  const lrcPath = davPath.replace(/\.[^./]+$/, '.lrc');
+  const res = await ddApi('/api/fs/get', { path: lrcPath, password: '' }, true);
+  const url = (res.data || {}).raw_url;
+  if (!url) return '';
+  const r = await ddFetch(url, { method: 'GET' }, 20000);
+  if (!r.ok) return '';
+  return await r.text();
+}
+
 async function loadLyricsFor(track) {
   const path = track.path;
 
@@ -3133,6 +3146,25 @@ async function loadLyricsFor(track) {
 
   // 不论歌词页开没开都要加载：悬浮 KTV 条也要用
   showLyricsHint('正在读取歌词…');
+
+  // 网盘曲目：同目录里如果有同名 .lrc，直接从 Alist 读（纯静态部署也有歌词）
+  if (track.davPath && !ddCacheLrc.has(track.davPath)) {
+    showLyricsHint('正在读取歌词…');
+    const text = await ddSidecarLrc(track.davPath).catch(() => '');
+    if (lyricState.path !== path) return;
+    if (text && text.trim() && /\[\d{1,2}:\d{1,2}/.test(text)) {
+      ddCacheLrc.set(track.davPath, text);
+      lyricState.loaded = true;
+      renderLyrics(parseLrc(text));
+      return;
+    }
+    ddCacheLrc.set(track.davPath, '');
+  }
+  if (track.davPath && ddCacheLrc.get(track.davPath)) {
+    lyricState.loaded = true;
+    renderLyrics(parseLrc(ddCacheLrc.get(track.davPath)));
+    return;
+  }
 
   // 手机存储里的歌：先看导入时一起收进来的 .lrc
   if (track.phone) {
