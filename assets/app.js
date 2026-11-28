@@ -222,6 +222,13 @@ function restore(key, fallback) {
 
 /* ---------- 载入曲库 ---------- */
 async function loadTracks() {
+  if (new URLSearchParams(location.search).get('demo') === 'empty') {
+    document.body.classList.add('static-mode');
+    el.meta.textContent = '手机模式';
+    showWelcome();
+    return;
+  }
+
   let data = null;
   let apiOk = false;
   try {
@@ -240,25 +247,64 @@ async function loadTracks() {
   }
 
   if (!data || !Array.isArray(data.tracks) || data.tracks.length === 0) {
-    el.meta.textContent = '手机模式 · 未载入曲库';
-    el.empty.hidden = false;
-    el.empty.innerHTML = '';
-    const tip = document.createElement('div');
-    tip.innerHTML = '还没有曲目。<br>选一个音乐文件夹，歌会存进手机，下次打开还在。';
-    const btn = document.createElement('button');
-    btn.className = 'pick-btn';
-    btn.textContent = '选音乐文件夹';
-    btn.addEventListener('click', () => {
-      const fp = document.getElementById('folderPicker');
-      if (fp) fp.click(); else if (el.filePicker) el.filePicker.click();
-    });
-    el.empty.append(tip, btn);
+    el.meta.textContent = '手机模式';
+    showWelcome();
     return;
   }
 
   state.allTracks = data.tracks.slice();
   state.libDir = data.musicDir || '';
+  document.body.classList.remove('no-tracks');
   syncView();
+}
+
+/* 没有曲目时的首屏：品牌 + 两个入口（导入文件夹 / 网盘） */
+function showWelcome() {
+  el.empty.hidden = false;
+  document.body.classList.add('no-tracks');
+  setTimeout(syncPlayerHeight, 0);
+  el.empty.replaceChildren();
+
+  const mark = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  mark.setAttribute('class', 'empty-mark');
+  mark.setAttribute('viewBox', '0 0 32 32');
+  mark.innerHTML = '<circle cx="16" cy="16" r="12.6" fill="none" stroke="currentColor" stroke-width="1.6"/>'
+    + '<path d="M16 3.4a12.6 12.6 0 0 0 0 25.2z" fill="currentColor"/>';
+
+  const title = document.createElement('div');
+  title.className = 'empty-title';
+  title.textContent = '黑白音乐';
+
+  const sub = document.createElement('div');
+  sub.className = 'empty-sub';
+  sub.textContent = '还没有歌。选一个音乐文件夹，歌会存进这台手机，下次打开还在。';
+
+  const actions = document.createElement('div');
+  actions.className = 'empty-actions';
+
+  const pick = document.createElement('button');
+  pick.className = 'empty-btn primary';
+  pick.textContent = '导入音乐文件夹';
+  pick.addEventListener('click', () => {
+    const fp = document.getElementById('folderPicker');
+    if (fp) fp.click(); else if (el.filePicker) el.filePicker.click();
+  });
+
+  const netdisk = document.createElement('button');
+  netdisk.className = 'empty-btn';
+  netdisk.textContent = '连接网盘';
+  netdisk.addEventListener('click', () => {
+    settingsOpen(true);
+    const row = document.getElementById('setRowDav');
+    if (row) { row.hidden = false; row.click(); }
+  });
+
+  const tip = document.createElement('div');
+  tip.className = 'empty-tip';
+  tip.textContent = '音效 · 歌词 · 语音点歌 · 3D 音效';
+
+  actions.append(pick, netdisk);
+  el.empty.append(mark, title, sub, actions, tip);
 }
 
 /* ---------- 虚拟列表 ---------- */
@@ -440,6 +486,21 @@ function seekFromEvent(ev) {
   }
 }
 
+/* 播放条高度随屏幕/换行变化，实测后写回 --player-h（列表高度、弹层位置都靠它） */
+let playerH = 0;
+function syncPlayerHeight() {
+  const p = document.querySelector('.player');
+  if (!p) return;
+  const h = Math.round(p.getBoundingClientRect().height);
+  if (!h || h === playerH) return;
+  playerH = h;
+  document.documentElement.style.setProperty('--player-h', h + 'px');
+}
+
+window.addEventListener('resize', syncPlayerHeight);
+window.addEventListener('orientationchange', () => setTimeout(syncPlayerHeight, 120));
+document.addEventListener('DOMContentLoaded', syncPlayerHeight);
+
 function setVolume(v) {
   state.volume = Math.min(1, Math.max(0, v));
   // 音量曲线：前半段变化慢一点，靠后的部分更接近满音量，听着更响
@@ -450,6 +511,7 @@ function setVolume(v) {
 
 /* ---------- 媒体键 ---------- */
 function updateMediaSession(t) {
+  setTimeout(syncPlayerHeight, 0);
   if (!('mediaSession' in navigator)) return;
   navigator.mediaSession.metadata = new MediaMetadata({
     title: t.title || '',
@@ -1395,6 +1457,9 @@ function lyricsOpen(show) {
 
 el.btnLyrics.addEventListener('click', () => lyricsOpen(!el.lyricsPanel.classList.contains('open')));
 
+const topGear = document.getElementById('btnSettingsTop');
+if (topGear) topGear.addEventListener('click', () => settingsOpen(!el.settingsPop.classList.contains('open')));
+
 (() => {
   const minus = document.getElementById('lyMinus');
   const plus = document.getElementById('lyPlus');
@@ -1710,6 +1775,8 @@ async function addLocalFiles(files, { quiet = false } = {}) {
   const wasEmpty = state.tracks.length === 0;
   state.tracks = state.tracks.concat(fresh);
   state.allTracks = state.allTracks.concat(fresh);
+  document.body.classList.remove('no-tracks');
+  setTimeout(syncPlayerHeight, 0);
   el.spacer.style.height = (state.tracks.length * ROW_H) + 'px';
   el.empty.hidden = true;
   el.meta.textContent = `${state.tracks.length} 首 · 手机存储 ${phLib.list.length} 首`;
@@ -1732,6 +1799,7 @@ async function restorePhoneLib() {
   state.tracks = state.tracks.concat(add);
   state.allTracks = state.allTracks.concat(add);
   add.forEach(t => phEnsureUrl(t.fileName));
+  document.body.classList.remove('no-tracks');
   el.spacer.style.height = (state.tracks.length * ROW_H) + 'px';
   el.empty.hidden = true;
   if (el.viewport.scrollTop > state.tracks.length * ROW_H) el.viewport.scrollTop = 0;

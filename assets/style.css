@@ -36,12 +36,25 @@ svg { width: 20px; height: 20px; fill: currentColor; }
   border-bottom: 1px solid var(--line);
 }
 .brand { display: flex; align-items: center; gap: 10px; }
-.logo { font-size: 20px; color: var(--accent); opacity: .9; }
+.logo { width: 22px; height: 22px; color: var(--accent); opacity: .95; display: block; }
+.top-right { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.top-btn {
+  width: 34px; height: 34px;
+  display: grid; place-items: center;
+  border-radius: 10px;
+  color: var(--dim);
+  border: 1px solid transparent;
+  transition: color .15s, background .15s, border-color .15s;
+  flex: none;
+}
+.top-btn svg { width: 20px; height: 20px; }
+.top-btn:hover { color: var(--text); border-color: #2a2a33; }
+.top-btn:active { transform: scale(.94); }
 .name { font-size: 16px; letter-spacing: 3px; font-weight: 600; }
 .meta { font-size: 12px; color: var(--dim2); letter-spacing: .5px; }
 
 /* ---------- 布局 ---------- */
-.content { display: flex; height: calc(100vh - var(--top-h) - var(--player-h)); }
+.content { display: flex; overflow: hidden; height: calc(100vh - var(--top-h) - var(--player-h)); }
 
 .list-wrap {
   flex: 1;
@@ -128,12 +141,62 @@ svg { width: 20px; height: 20px; fill: currentColor; }
 .icon.like.on svg { fill: currentColor; }
 
 .empty:not([hidden]) {
-  flex: 1; display: flex; align-items: center; justify-content: center;
-  color: var(--dim2); font-size: 14px; line-height: 2; text-align: center;
+  flex: 1;
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  gap: 6px;
+  padding: 24px 28px calc(env(safe-area-inset-bottom, 0px) + 28px);
+  color: var(--dim); font-size: 13px; line-height: 1.7; text-align: center;
+}
+
+.empty-mark {
+  width: 84px; height: 84px;
+  margin-bottom: 14px;
+  color: #f2f2f5;
+  opacity: .95;
+  filter: drop-shadow(0 10px 30px rgba(255, 255, 255, .12));
+}
+.empty-title {
+  font-size: 19px; font-weight: 600; letter-spacing: .06em;
+  color: var(--text);
+}
+.empty-sub {
+  max-width: 20em;
+  margin-top: 2px;
+  color: var(--dim2);
+  font-size: 12.5px;
+}
+.empty-actions {
+  display: flex; flex-wrap: wrap; justify-content: center;
+  gap: 10px; margin-top: 20px;
+}
+.empty-btn {
+  min-width: 148px;
+  padding: 12px 18px;
+  border-radius: 12px;
+  border: 1px solid #2c2c35;
+  background: #141419;
+  color: var(--text);
+  font-size: 14px;
+  letter-spacing: .02em;
+  transition: border-color .15s, background .15s, transform .08s;
+}
+.empty-btn:active { transform: scale(.97); }
+.empty-btn.primary {
+  background: #f2f2f5; color: #0a0a0b; border-color: #f2f2f5; font-weight: 600;
+}
+.empty-btn.ghost { background: transparent; color: var(--dim); }
+.empty-tip {
+  margin-top: 18px;
+  font-size: 11.5px;
+  color: #55555f;
+  letter-spacing: .02em;
 }
 
 /* ---------- 播放器 ---------- */
 .player {
+  position: relative;
+  z-index: 6;
   height: var(--player-h);
   border-top: 1px solid var(--line);
   display: grid;
@@ -637,13 +700,15 @@ body.playing .icon.play .p-pause { display: block; }
 }
 
 @media (max-width: 900px) {
+  /* 播放条高度自适应 → 用 flex 分配剩余空间，列表永远在播放条之上 */
+  body { display: flex; flex-direction: column; }
+  .content { flex: 1 1 auto; min-height: 0; height: auto; }
   .list-head, .row { grid-template-columns: 40px 1fr 48px; }
   .col-album, .row .src { display: none; }
-  .player { grid-template-columns: 1fr; height: auto; padding: 12px 16px; gap: 12px; }
-  .content { height: calc(100vh - var(--top-h) - 160px); }
+  .player { flex: 0 0 auto; grid-template-columns: 1fr; height: auto; padding: 12px 16px; gap: 12px; }
   .now, .side { text-align: center; justify-content: center; }
-  .lyrics { position: fixed; inset: var(--top-h) 0 160px 0; width: auto; z-index: 15; }
-  .fx-pop { right: 12px; left: 12px; width: auto; bottom: 170px; }
+  .lyrics { position: fixed; inset: var(--top-h) 0 var(--player-h) 0; width: auto; z-index: 15; }
+  .fx-pop { right: 12px; left: 12px; width: auto; bottom: calc(var(--player-h) + 12px); }
 }
 
 /* ---------- 导入歌单 ---------- */
@@ -1079,13 +1144,18 @@ body.bg-custom::after {
   .row { font-size: 13px; }
   .row .title { gap: 6px; }
 
-  /* 播放条：两行，按钮够大好点 */
+  /* 播放条：高度自适应，靠 flex 撑住剩下的列表高度（否则会溢出到屏幕外） */
+  body { display: flex; flex-direction: column; }
+  .content { flex: 1 1 auto; min-height: 0; height: auto; }
   .player {
+    flex: 0 0 auto;
     grid-template-columns: 1fr;
     height: auto;
-    padding: 8px 12px calc(8px + env(safe-area-inset-bottom));
-    gap: 8px;
+    padding: 6px 12px calc(6px + env(safe-area-inset-bottom));
+    gap: 4px;
   }
+  .now-artist { margin-top: 1px; }
+  .controls { gap: 6px; }
   .now { text-align: center; }
   .now-title { font-size: 13px; }
   .progress-row { max-width: none; }
@@ -1168,3 +1238,8 @@ body.bg-custom::after {
 .static-mode [data-act="scan"],
 .static-mode [data-act="tune"],
 .static-mode [data-act="test"] { display: none; }
+
+/* 没有任何曲目时：收起播放条与表头，给首屏让出整块空间 */
+body.no-tracks { --player-h: 0px; }
+body.no-tracks .player { display: none; }
+body.no-tracks .list-head { display: none; }
