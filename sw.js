@@ -4,14 +4,14 @@
    只缓存外壳（HTML/CSS/JS/图标），音频与 /api/* 一律走网络。
    改代码后把 VERSION 加一，旧缓存会在 activate 时清掉。 */
 
-const VERSION = 'heibai-v2';
+const VERSION = 'heibai-202611281554';
 const SHELL = [
   './',
   'index.html',
-  'manifest.webmanifest',
-  'assets/style.css',
-  'assets/fx-core.js',
-  'assets/app.js',
+  'manifest.webmanifest?v=202611281554',
+  'assets/style.css?v=202611281554',
+  'assets/fx-core.js?v=202611281554',
+  'assets/app.js?v=202611281554',
   'assets/icon-192.png',
 ];
 
