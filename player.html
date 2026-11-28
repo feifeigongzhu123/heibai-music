@@ -5725,6 +5725,20 @@ async function ddConnect() {
   if (!base) return davEl('ddBase').focus();
   if (!/^https?:\/\//i.test(base)) base = 'http://' + base;
 
+  // 只保留 协议://主机:端口 —— 有人会把文件夹地址（…:5244/ali/MP3）整条贴进来，
+  // 那样请求会打到 /ali/MP3/api/... 上，一直超时。
+  let raw = base;
+  try {
+    base = new URL(base).origin;
+  } catch (e) {
+    ddStatus('地址格式不对：' + raw, 'err');
+    return;
+  }
+  if (base !== raw.replace(/\/+$/, '')) {
+    davEl('ddBase').value = base;
+    ddStatus('地址已规范为 ' + base);
+  }
+
   /* HTTPS 页面调 HTTP 接口：loopback（localhost / 127.0.0.1 / [::1]）被浏览器
      视为安全来源，混合内容规则不适用；局域网 192.168.x.x 才会被拦。 */
   if (location.protocol === 'https:' && /^http:\/\//i.test(base)) {
