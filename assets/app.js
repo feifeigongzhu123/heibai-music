@@ -151,10 +151,17 @@ function phTrack(meta) {
   };
 }
 
-/* 把选中的文件真正写进手机存储；.lrc 一起收 */
+/* 把选中的文件写进手机存储；.lrc 一起收。
+
+   大文件夹（几百首、几个 GB）要注意两件事：
+   1) 每写几首就让出主线程（await 一次宏任务），否则 UI 会像死机；
+   2) 先算配额，装不下的部分直接不写，避免写到一半失败。
+   blob URL 一律懒加载（播放时才建），不在导入时批量占内存。 */
+let phBusy = false;
+
 async function phImport(files) {
   const audio = [];
-  const lyrics = new Map();        // stem -> text
+  const lyrics = new Map();
   for (const f of files) {
     if (/\.lrc$/i.test(f.name)) {
       try { lyrics.set(f.name.replace(/\.lrc$/i, ''), await f.text()); } catch (e) {}
@@ -162,41 +169,104 @@ async function phImport(files) {
       audio.push(f);
     }
   }
-  if (!audio.length) {
-    el.meta.textContent = '选中的文件里没有音频';
-    return 0;
-  }
+  if (!audio.length) { phToast('选中的文件里没有音频'); return 0; }
 
   const have = new Set(phLib.list.map(m => m.fileName));
+  const queue = audio.filter(f => !have.has(f.name));
+  if (!queue.length) return 0;
+
+  // 规模确认：一次选进几十 GB 会写很久，先说清楚
+  const totalSize = queue.reduce((sum, f) => sum + f.size, 0);
+  if (queue.length > 600 || totalSize > 6e9) {
+    const gb = (totalSize / 1073741824).toFixed(1);
+    if (!confirm(`这次选了 ${queue.length} 首，共 ${gb} GB。\n\n浏览器存储放这么多会写很久、也可能装不下。\n建议只存常听的一部分（比如 200–300 首）。\n\n仍然继续吗？`)) {
+      return 0;
+    }
+  }
+
+  // 配额预检：留 10% 余量
+  let free = Infinity;
+  try {
+    const est = await navigator.storage.estimate();
+    free = Math.max(0, (est.quota || 0) - (est.usage || 0));
+  } catch (e) {}
+  const limit = Math.min(isFinite(free) ? free * 0.9 : 8e9, 8e9);
+
+  phBusy = true;
+  phToast(`准备存 ${queue.length} 首…`, 0);
   let added = 0;
-  for (let i = 0; i < audio.length; i++) {
-    const f = audio[i];
-    if (have.has(f.name)) continue;
-    el.meta.textContent = `正在存进手机 ${i + 1}/${audio.length}…`;
+  let used = 0;
+  let stopped = '';
+
+  for (let i = 0; i < queue.length; i++) {
+    const f = queue[i];
+    if (used + f.size > limit) { stopped = 'space'; break; }
+
     try {
       await phPut('songs', f.name, f);
     } catch (e) {
-      el.meta.textContent = '手机存储空间不足，已存 ' + added + ' 首';
+      stopped = 'space';
       break;
     }
+    used += f.size;
+
     const stem = f.name.replace(/\.[^.]+$/, '');
     const [artist, title] = splitArtistTitle(stem);
-    const meta = {
+    phLib.list.push({
       fileName: f.name, artist, title,
       format: (f.name.split('.').pop() || '').toUpperCase(),
       sizeMB: Math.round(f.size / 1e5) / 10,
-    };
-    phLib.list.push(meta);
+    });
     have.add(f.name);
     added++;
 
     const lrc = lyrics.get(stem);
     if (lrc) { try { await phPut('lyrics', stem, lrc); } catch (e) {} }
+
+    phToast(`正在存进手机 ${i + 1}/${queue.length}`, (i + 1) / queue.length);
+
+    // 让出主线程：每首一次短让步，每 10 首再多给一帧
+    await new Promise(r => setTimeout(r, 0));
+    if (i % 10 === 9) await new Promise(r => requestAnimationFrame(() => r()));
   }
 
   save('phoneLib', phLib.list);
+  phBusy = false;
   try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) {}
+
+  if (stopped === 'space') {
+    phToast(`手机空间不够，已存 ${added} 首（可先删些不常听的）`, 1, 4000);
+  } else {
+    phToast(`已存 ${added} 首`, 1, 1600);
+  }
   return added;
+}
+
+/* 存歌进度小提示 */
+let phToastTimer = null;
+function phToast(text, progress, hold) {
+  let box = document.getElementById('phToast');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'phToast';
+    box.className = 'ph-toast';
+    box.innerHTML = '<div class="ph-toast-text"></div><div class="ph-toast-bar"><i></i></div>';
+    document.body.appendChild(box);
+  }
+  box.querySelector('.ph-toast-text').textContent = text;
+  const bar = box.querySelector('.ph-toast-bar');
+  const fill = box.querySelector('.ph-toast-bar i');
+  if (typeof progress === 'number') {
+    bar.hidden = false;
+    fill.style.width = Math.round(Math.max(0, Math.min(1, progress)) * 100) + '%';
+  } else {
+    bar.hidden = true;
+  }
+  box.hidden = false;
+  clearTimeout(phToastTimer);
+  if (progress === 1 || progress === undefined) {
+    phToastTimer = setTimeout(() => { box.hidden = true; }, hold || 1500);
+  }
 }
 
 function audioUrl(track) {
@@ -1766,6 +1836,7 @@ function makeLocalTrack(file) {
 
 /* 导入手机文件：先写进手机存储（IndexedDB），再挂进列表 */
 async function addLocalFiles(files, { quiet = false } = {}) {
+  if (phBusy) { phToast('正在存上一批，稍等…'); return; }
   const added = await phImport(files);
   if (!added) {
     if (phLib.list.length) el.meta.textContent = '这些歌已经在手机里了';
@@ -1788,7 +1859,6 @@ async function addLocalFiles(files, { quiet = false } = {}) {
   if (wasEmpty) el.viewport.scrollTop = 0;
   renderWindow(true);
 
-  for (const t of fresh) phEnsureUrl(t.fileName);      // 后台准备播放
   if (wasEmpty && state.tracks.length) playIndex(0);
   if (!quiet) queueLyricFetch(fresh);
 }
@@ -1803,7 +1873,6 @@ async function restorePhoneLib() {
   if (!add.length) return;
   state.tracks = state.tracks.concat(add);
   state.allTracks = state.allTracks.concat(add);
-  add.forEach(t => phEnsureUrl(t.fileName));
   document.body.classList.remove('no-tracks');
   el.spacer.style.height = (state.tracks.length * ROW_H) + 'px';
   el.empty.hidden = true;
