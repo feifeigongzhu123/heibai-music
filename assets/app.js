@@ -3625,13 +3625,21 @@ async function ddConnect() {
     alert('地址要以 http:// 或 https:// 开头');
     return;
   }
-  // HTTPS 页面调 HTTP 接口会被浏览器直接拦掉（混合内容），提前说清楚
+  /* HTTPS 页面调 HTTP 接口：loopback（localhost / 127.0.0.1 / [::1]）被浏览器
+     视为安全来源，混合内容规则不适用，能正常连——手机本机装的 Alist 就是这种。
+     但局域网里的 http://192.168.x.x 会被拦，这种情况才需要提醒。 */
   if (location.protocol === 'https:' && /^http:\/\//i.test(base)) {
-    alert('这个播放器是 HTTPS 打开的，浏览器不允许它连 HTTP 的 Alist。\n\n'
-        + '两个办法：\n'
-        + '1）Alist 也换成 HTTPS（域名 + 证书）；\n'
-        + '2）把播放器改用 HTTP 打开（例如局域网里的 http://电脑IP:8017）。');
-    return;
+    let host = '';
+    try { host = new URL(base).hostname.toLowerCase(); } catch (e) {}
+    const loopback = host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host === '::1' || host.endsWith('.localhost');
+    if (!loopback) {
+      alert('播放器是 HTTPS 打开的，浏览器会拦掉对局域网 HTTP 地址（' + host + '）的请求。\n\n'
+          + '两个办法：\n'
+          + '1）Alist 用本机地址：http://127.0.0.1:5244（手机上直接跑 Alist 时用这个，不受限制）；\n'
+          + '2）Alist 换成 HTTPS 域名；\n'
+          + '3）或者把播放器也用 HTTP 打开。');
+      return;
+    }
   }
 
   dd.base = base;
