@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a0a0b">
+<title>在手机 Alist 上启用播放器</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; padding: 22px 18px calc(30px + env(safe-area-inset-bottom));
+         background: #0a0a0b; color: #f2f2f3;
+         font-family: -apple-system, "Segoe UI", "Microsoft YaHei", system-ui, sans-serif; line-height: 1.75; }
+  h1 { font-size: 18px; margin: 0 0 4px; letter-spacing: .04em; }
+  .sub { color: #6f6f79; font-size: 12.5px; margin-bottom: 18px; }
+  ol { padding-left: 20px; margin: 0 0 18px; font-size: 14px; }
+  li { margin: 10px 0; }
+  code { background: #17171c; padding: 1px 5px; border-radius: 5px; font-size: 12.5px; color: #c9c9d1; }
+  .btn { display: block; width: 100%; box-sizing: border-box; margin: 14px 0 8px;
+         padding: 13px 16px; border-radius: 12px; border: 1px solid #2c2c35;
+         background: #f2f2f5; color: #0a0a0b; font-size: 15px; font-weight: 600; }
+  .btn.ghost { background: transparent; color: #c9c9d1; font-weight: 500; }
+  .btn:active { transform: scale(.98); }
+  pre { background: #101014; border: 1px solid #24242a; border-radius: 10px;
+        padding: 12px; font-size: 10.5px; line-height: 1.5; overflow-x: auto; color: #8b8b95; }
+  .ok { color: #7ee0a1; font-size: 12.5px; min-height: 20px; }
+  .note { color: #55555e; font-size: 11.5px; margin-top: 14px; }
+</style>
+</head>
+<body>
+  <h1>在手机 Alist 里启用播放器</h1>
+  <div class="sub">一次设置，之后点一个书签就能听网盘里的歌。不需要装任何新 App。</div>
+
+  <ol>
+    <li>手机 Chrome 打开 <code>http://127.0.0.1:5244</code>，用 admin 登录</li>
+    <li>进入 <b>设置 → 其他（或“自定义”）</b>，找到 <b>自定义头部 / Customize head</b></li>
+    <li>把下面这段粘贴进去，保存</li>
+    <li>然后打开 <code>http://127.0.0.1:5244/#hb</code> —— 就是播放器</li>
+    <li>设置 → 网盘：地址自动填好，只要输入用户名 <code>admin</code> 和密码，点连接</li>
+  </ol>
+
+  <button class="btn" id="copy">复制这段代码</button>
+  <div class="ok" id="ok"></div>
+  <a class="btn ghost" href="http://127.0.0.1:5244/#hb">打开播放器（需要先完成上面设置）</a>
+
+  <pre id="snippet">&lt;script&gt;if(/hb/.test(location.hash)&amp;&amp;!window.__hb){window.__hb=1;fetch('https://feifeigongzhu123.github.io/heibai-music/player.html',{cache:'no-store'}).then(function(r){return r.text()}).then(function(h){location.replace(URL.createObjectURL(new Blob([h],{type:'text/html'})))}).catch(function(e){document.body.innerHTML='&lt;pre style="padding:20px;color:#f88"&gt;加载播放器失败：'+e+'&lt;/pre&gt;'})}&lt;/script&gt;</pre>
+
+  <div class="note">
+    原理：把播放器注入到 Alist 自己的页面里，这样它和 Alist 同源（都是 127.0.0.1:5244），
+    浏览器不会再把请求当成"公网页面访问本机"。设置只做一次，存在 Alist 里，重装 App 才会丢。
+  </div>
+
+<script>
+  document.getElementById('copy').addEventListener('click', async () => {
+    const text = document.getElementById('snippet').textContent;
+    try {
+      await navigator.clipboard.writeText(text);
+      document.getElementById('ok').textContent = '已复制，去 Alist 的“自定义头部”里粘贴';
+    } catch (e) {
+      const r = document.createRange();
+      r.selectNodeContents(document.getElementById('snippet'));
+      const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+      document.getElementById('ok').textContent = '已选中，长按选择“复制”即可';
+    }
+  });
+</script>
+</body>
+</html>

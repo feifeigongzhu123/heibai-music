@@ -3336,6 +3336,18 @@ function applyLyricLead(sec) {
   syncLyrics();
 }
 
+/* 如果这个播放器页面本身就是从 Alist/OpenList 打开的（同源），
+   网盘地址自动填当前源，手机上一个字都不用打 */
+(async function autoFillDavBase() {
+  try {
+    const r = await fetch('/api/public/settings', { cache: 'no-store' });
+    const j = await r.json();
+    if (!j || j.code !== 200 || !j.data) return;
+    const box = document.getElementById('ddBase');
+    if (box && !box.value) box.value = location.origin;
+  } catch (e) {}
+})();
+
 (() => {
   const seg = document.getElementById('lyLeadSeg');
   if (seg) {
