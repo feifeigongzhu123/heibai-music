@@ -1306,3 +1306,18 @@ body.no-tracks .list-head { display: none; }
   .dav-form button { grid-column: span 1; }
   .dav-list { max-height: 40vh; }
 }
+
+/* 网盘连接状态 / 诊断信息 */
+.dd-status {
+  margin-top: 10px;
+  padding: 9px 11px;
+  border-radius: 9px;
+  border: 1px solid #2a2a33;
+  background: #15151a;
+  color: var(--dim);
+  font: 11.5px/1.65 ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.dd-status[hidden] { display: none !important; }
+.dd-status[data-kind="err"] { border-color: #5a2630; background: #1d1216; color: #ff9aa8; }

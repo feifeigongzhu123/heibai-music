@@ -3591,7 +3591,9 @@ async function davOpenBrowse(conn, dir) {
     }
     davRenderItems(conn, res.dir || dav.dir, res.items || []);
   } catch (e) {
-    loading.textContent = '读取失败：' + (e.message || e);
+    const msg = ddErrText(e);
+    loading.textContent = '读取失败：' + msg;
+    ddStatus('读取目录失败：' + msg, 'err');
   }
 }
 
@@ -3601,10 +3603,32 @@ async function davOpenBrowse(conn, dir) {
    播放用的是 Alist 返回的 raw_url（自带 sign），<audio> 直接就能播。 */
 const dd = { base: '', user: '', pass: '', token: '', dir: '/' };
 
-async function ddApi(path, body, needToken) {
+/* 带超时的请求：手机连本机服务偶尔会“卡住不返回”，没有超时就会一直转圈 */
+async function ddFetch(url, opts, timeout = 10000) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), timeout);
+  try {
+    return await fetch(url, { ...opts, signal: ctl.signal, cache: 'no-store' });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function ddErrText(e) {
+  if (!e) return '未知错误';
+  if (e.name === 'AbortError') return '超时（服务没回应）';
+  const m = e.message || String(e);
+  if (/Failed to fetch|NetworkError|Load failed/i.test(m)) {
+    return '连不上（地址/端口不对，或被浏览器的私有网络限制拦了）';
+  }
+  return m;
+}
+
+async function ddApi(path, body, needToken, base) {
   const headers = { 'Content-Type': 'application/json' };
   if (needToken && dd.token) headers.Authorization = dd.token;
-  const res = await fetch(dd.base.replace(/\/+$/, '') + path, {
+  const root = (base || dd.base).replace(/\/+$/, '');
+  const res = await ddFetch(root + path, {
     method: 'POST',
     headers,
     body: JSON.stringify(body || {}),
@@ -3616,50 +3640,91 @@ async function ddApi(path, body, needToken) {
   return json;
 }
 
+/* 探测一个地址上是不是 Alist/OpenList */
+async function ddProbe(base) {
+  try {
+    const res = await ddFetch(base.replace(/\/+$/, '') + '/api/public/settings', { method: 'GET' }, 6000);
+    return { ok: res.ok || res.status === 401 || res.status === 403, status: res.status };
+  } catch (e) {
+    return { ok: false, error: ddErrText(e) };
+  }
+}
+
+function ddStatus(text, kind) {
+  const box = document.getElementById('ddStatus');
+  if (!box) return;
+  box.hidden = false;
+  box.textContent = text || '';
+  box.dataset.kind = kind || '';
+}
+
 async function ddConnect() {
-  const base = (davEl('ddBase').value || '').trim();
+  let base = (davEl('ddBase').value || '').trim();
   const user = (davEl('ddUser').value || '').trim();
   const pass = davEl('ddPass').value || '';
   if (!base) return davEl('ddBase').focus();
-  if (!/^https?:\/\//i.test(base)) {
-    alert('地址要以 http:// 或 https:// 开头');
-    return;
-  }
+  if (!/^https?:\/\//i.test(base)) base = 'http://' + base;
+
   /* HTTPS 页面调 HTTP 接口：loopback（localhost / 127.0.0.1 / [::1]）被浏览器
-     视为安全来源，混合内容规则不适用，能正常连——手机本机装的 Alist 就是这种。
-     但局域网里的 http://192.168.x.x 会被拦，这种情况才需要提醒。 */
+     视为安全来源，混合内容规则不适用；局域网 192.168.x.x 才会被拦。 */
   if (location.protocol === 'https:' && /^http:\/\//i.test(base)) {
     let host = '';
     try { host = new URL(base).hostname.toLowerCase(); } catch (e) {}
-    const loopback = host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host === '::1' || host.endsWith('.localhost');
+    const loopback = host === 'localhost' || host === '127.0.0.1' || host === '[::1]'
+      || host === '::1' || host.endsWith('.localhost');
     if (!loopback) {
-      alert('播放器是 HTTPS 打开的，浏览器会拦掉对局域网 HTTP 地址（' + host + '）的请求。\n\n'
-          + '两个办法：\n'
-          + '1）Alist 用本机地址：http://127.0.0.1:5244（手机上直接跑 Alist 时用这个，不受限制）；\n'
-          + '2）Alist 换成 HTTPS 域名；\n'
-          + '3）或者把播放器也用 HTTP 打开。');
+      ddStatus('HTTPS 页面连不了局域网 HTTP 地址（' + host + '），用本机地址或 HTTPS 域名', 'err');
       return;
     }
   }
 
-  dd.base = base;
   const btn = davEl('ddConnect');
   btn.disabled = true;
   btn.textContent = '连接中';
+  ddStatus('正在探测 ' + base + ' …');
+
+  // 本机服务可能在 127.0.0.1 或 localhost（IPv6），两个都试一次
+  const cands = [base];
   try {
-    const res = await ddApi('/api/auth/login', { username: user, password: pass }, false);
+    const u = new URL(base);
+    const alt = new URL(base);
+    if (u.hostname === '127.0.0.1') alt.hostname = 'localhost';
+    else if (u.hostname === 'localhost') alt.hostname = '127.0.0.1';
+    if (alt.href !== u.href) cands.push(alt.href.replace(/\/$/, ''));
+  } catch (e) {}
+
+  const tried = [];
+  try {
+    let good = null;
+    for (const cand of cands) {
+      ddStatus('正在探测 ' + cand + ' …');
+      const p = await ddProbe(cand);
+      tried.push(cand + (p.ok ? ' ✓' : ' ✗ ' + (p.error || ('HTTP ' + p.status))));
+      if (p.ok) { good = cand; break; }
+    }
+    if (!good) {
+      ddStatus('都连不上：\n' + tried.join('\n'), 'err');
+      return;
+    }
+
+    dd.base = good;
+    ddStatus('已连上服务，正在登录…');
+    const res = await ddApi('/api/auth/login', { username: user, password: pass }, false, good);
     dd.token = (res.data || {}).token || '';
+    if (!dd.token) throw new Error('登录没拿到 token');
     dd.user = user;
     dd.pass = pass;
-    save('ddBase', base);
+    save('ddBase', good);
     save('ddUser', user);
     save('ddPass', pass);
     dav.dir = '/';
+    ddStatus('已登录，正在读取目录…');
     await ddBrowse('/');
+    ddStatus('');
+    const box = document.getElementById('ddStatus');
+    if (box) box.hidden = true;
   } catch (e) {
-    dd.token = '';
-    davEl('davBrowse').hidden = true;
-    alert('连接失败：' + (e.message || e) + '\n（检查地址、账号密码，以及是否在同一网络）');
+    ddStatus('连接失败：' + ddErrText(e), 'err');
   } finally {
     btn.disabled = false;
     btn.textContent = '连接';

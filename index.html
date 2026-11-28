@@ -7,9 +7,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>黑白音乐</title>
-<link rel="manifest" href="manifest.webmanifest?v=202611281854">
+<link rel="manifest" href="manifest.webmanifest?v=202611282144">
 <link rel="apple-touch-icon" href="assets/icon-180.png">
-<link rel="stylesheet" href="assets/style.css?v=202611281854">
+<link rel="stylesheet" href="assets/style.css?v=202611282144">
 </head>
 <body>
 <header class="topbar">
@@ -265,6 +265,8 @@
       <button id="ddConnect" class="import-go">连接</button>
     </div>
 
+    <pre class="dd-status" id="ddStatus" hidden></pre>
+
     <p class="out-tip" id="ddTip">
       第一次启动 Alist 会打印一个 <code>admin</code> 的初始密码，忘了可以执行 <code>alist admin</code> 重设。
       局域网里的 Alist 需要手机同一个 Wi-Fi；用 HTTPS 地址则在外网也能连。
@@ -420,7 +422,7 @@
 <audio id="audio" preload="metadata" crossorigin="anonymous"></audio>
 <input id="filePicker" type="file" accept="audio/*,.mp3,.wav,.flac,.m4a,.ape,.ogg" multiple hidden>
   <input id="folderPicker" type="file" webkitdirectory directory multiple hidden>
-<script src="assets/fx-core.js?v=202611281854"></script>
-<script src="assets/app.js?v=202611281854"></script>
+<script src="assets/fx-core.js?v=202611282144"></script>
+<script src="assets/app.js?v=202611282144"></script>
 </body>
 </html>
