@@ -5777,7 +5777,16 @@ async function ddConnect() {
       if (p.ok) { good = cand; break; }
     }
     if (!good) {
-      ddStatus('都连不上：\n' + tried.join('\n'), 'err');
+      const allTimeout = tried.every(t => t.includes('超时'));
+      const loop = /^https?:\/\/(127\.0\.0\.1|localhost|localhost:)/i.test(cands[0]);
+      let tip = '都连不上：\n' + tried.join('\n');
+      if (allTimeout && loop) {
+        tip += '\n\n提示：请求被浏览器拦住了（HTTPS 页面调本机端口）。\n'
+            + '· 换 Chrome 打开这个播放器再试（Chrome 对 127.0.0.1 有豁免）\n'
+            + '· 或者用单文件版本机打开：下载页 → player.html，配合本地 HTTP 服务器\n'
+            + '· 再确认一下 Alist 确实跑在手机上（端口以 App 显示为准）';
+      }
+      ddStatus(tip, 'err');
       return;
     }
 
