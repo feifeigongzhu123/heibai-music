@@ -3477,6 +3477,14 @@ async function ddConnect() {
     alert('地址要以 http:// 或 https:// 开头');
     return;
   }
+  // HTTPS 页面调 HTTP 接口会被浏览器直接拦掉（混合内容），提前说清楚
+  if (location.protocol === 'https:' && /^http:\/\//i.test(base)) {
+    alert('这个播放器是 HTTPS 打开的，浏览器不允许它连 HTTP 的 Alist。\n\n'
+        + '两个办法：\n'
+        + '1）Alist 也换成 HTTPS（域名 + 证书）；\n'
+        + '2）把播放器改用 HTTP 打开（例如局域网里的 http://电脑IP:8017）。');
+    return;
+  }
 
   dd.base = base;
   const btn = davEl('ddConnect');
