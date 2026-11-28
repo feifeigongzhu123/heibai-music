@@ -1458,7 +1458,12 @@ function lyricsOpen(show) {
 el.btnLyrics.addEventListener('click', () => lyricsOpen(!el.lyricsPanel.classList.contains('open')));
 
 const topGear = document.getElementById('btnSettingsTop');
-if (topGear) topGear.addEventListener('click', () => settingsOpen(!el.settingsPop.classList.contains('open')));
+if (topGear) {
+  topGear.addEventListener('click', () => {
+    const pop = document.getElementById('settingsPop');
+    settingsOpen(!(pop && pop.classList.contains('open')));
+  });
+}
 
 (() => {
   const minus = document.getElementById('lyMinus');
@@ -3115,7 +3120,6 @@ async function fetchAllLyrics() {
 /* ============================================================
    设置抽屉：把不常用的入口收进来
    ============================================================ */
-const setPop = document.getElementById('settingsPop');
 const btnSettings = document.getElementById('btnSettings');
 
 /* 网盘只在手机端用，电脑上不显示这个入口 */
@@ -3128,24 +3132,31 @@ const btnSettings = document.getElementById('btnSettings');
 })();
 
 function settingsOpen(show) {
-  setPop.classList.toggle('open', show);
+  const pop = document.getElementById('settingsPop');
+  if (!pop) return;
+  pop.classList.toggle('open', show);
   if (btnSettings) btnSettings.classList.toggle('on', show);
   if (show) {
     closePanels();
-    el.fxPop.hidden = true;
+    if (el.fxPop) el.fxPop.hidden = true;
     if (el.btnFx) el.btnFx.classList.remove('on');
-    el.lyricsPanel.classList.remove('open');
-    el.btnLyrics.classList.remove('on');
-    renderLibUI();
-    refreshLyricsMissing();
+    if (el.lyricsPanel) el.lyricsPanel.classList.remove('open');
+    if (el.btnLyrics) el.btnLyrics.classList.remove('on');
+    try { renderLibUI(); } catch (e) {}
+    try { refreshLyricsMissing(); } catch (e) {}
   }
 }
 
 if (btnSettings) {
-  btnSettings.addEventListener('click', () => settingsOpen(!setPop.classList.contains('open')));
+  btnSettings.addEventListener('click', () => {
+    const pop = document.getElementById('settingsPop');
+    settingsOpen(!(pop && pop.classList.contains('open')));
+  });
 }
 const settingsCloseBtn = document.getElementById('settingsClose');
 if (settingsCloseBtn) settingsCloseBtn.addEventListener('click', () => settingsOpen(false));
+
+const setPop = document.getElementById('settingsPop');
 
 const SET_ACTIONS = {
   local: 'btnLocal', fx: 'btnFx', space: 'btnSpace', out: 'btnOut',
