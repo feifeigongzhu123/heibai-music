@@ -5781,10 +5781,13 @@ async function ddConnect() {
       const loop = /^https?:\/\/(127\.0\.0\.1|localhost|localhost:)/i.test(cands[0]);
       let tip = '都连不上：\n' + tried.join('\n');
       if (allTimeout && loop) {
-        tip += '\n\n提示：请求被浏览器拦住了（HTTPS 页面调本机端口）。\n'
-            + '· 换 Chrome 打开这个播放器再试（Chrome 对 127.0.0.1 有豁免）\n'
-            + '· 或者用单文件版本机打开：下载页 → player.html，配合本地 HTTP 服务器\n'
-            + '· 再确认一下 Alist 确实跑在手机上（端口以 App 显示为准）';
+        tip += '\n\n提示：这是安卓 Chrome 的“私有网络访问”策略拦下的——\n'
+            + 'HTTPS 页面（github.io）不允许直接访问本机端口，换浏览器也一样。\n\n'
+            + '可行的做法（二选一）：\n'
+            + '· 让播放器也从本机打开：下载 player.html，用一个“HTTP 服务器”App\n'
+            + '  或带服务器功能的文件管理器（如 MiXplorer）把文件夹发布成\n'
+            + '  http://127.0.0.1:端口/player.html，再从这里连 5244\n'
+            + '· 或者不用网盘：把歌下载到手机 → 设置 → 导入整个文件夹';
       }
       ddStatus(tip, 'err');
       return;
