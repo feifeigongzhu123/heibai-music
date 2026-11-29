@@ -475,6 +475,15 @@ const MEDIA_ERR = {
 };
 el.audio.addEventListener('error', () => {
   const e = el.audio.error || {};
+  // 直接给用户一句能照做的提示：阿里云/百度直链常常被跨域拒
+  const src = el.audio.src || '';
+  try {
+    const host = new URL(src).host;
+    const alistHost = new URL(dd.base || 'http://x').host;
+    if (e.code === 4 && host && host !== alistHost) {
+      el.meta.textContent = '直链被拒：在 Alist 里给该存储打开「Web 代理」再试';
+    }
+  } catch (err) {}
   diagPush(diag.errors, {
     at: new Date().toLocaleTimeString(), kind: 'audio',
     msg: 'code=' + (e.code || '?') + ' ' + (MEDIA_ERR[e.code] || e.message || '') +
