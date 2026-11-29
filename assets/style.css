@@ -59,6 +59,8 @@ svg { width: 20px; height: 20px; fill: currentColor; }
 .list-wrap {
   flex: 1;
   min-width: 0;
+  min-height: 0;          /* 关键：不写这行，高度会被内容撑开，列表就滚不动 */
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   padding: 0 12px;
@@ -75,7 +77,7 @@ svg { width: 20px; height: 20px; fill: currentColor; }
   letter-spacing: 1px;
 }
 .col-like { text-align: right; }
-.viewport { flex: 1; overflow-y: auto; overflow-x: hidden; position: relative; }
+.viewport { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; position: relative; -webkit-overflow-scrolling: touch; }
 .viewport::-webkit-scrollbar { width: 10px; }
 .viewport::-webkit-scrollbar-thumb { background: #262629; border-radius: 10px; }
 .viewport::-webkit-scrollbar-thumb:hover { background: #34343a; }
@@ -836,10 +838,10 @@ body.playing .icon.play .p-pause { display: block; }
 }
 
 /* ---------- 歌词字号 ---------- */
-:root { --ly-size: 18px; }
-body.ly-sm { --ly-size: 15px; }
-body.ly-md { --ly-size: 18px; }
-body.ly-lg { --ly-size: 23px; }
+:root { --ly-size: 23px; }
+body.ly-sm { --ly-size: 18px; }
+body.ly-md { --ly-size: 23px; }
+body.ly-lg { --ly-size: 30px; }
 
 /* 控制栏常显（不再自动隐藏） */
 
@@ -1164,8 +1166,8 @@ body.bg-custom::after {
   .icon.play svg { width: 26px; height: 26px; }
   .side { justify-content: center; flex-wrap: wrap; gap: 4px 8px; }
   .text-btn, .mode { padding: 7px 9px; font-size: 12px; }
-  .ktv-cur { font-size: 22px; }
-  .ktv-next { font-size: 15px; }
+  .ktv-cur { font-size: 26px; }
+  .ktv-next { font-size: 17px; }
   .volume .bar.small { width: 60px; }
 
   /* 弹层铺满宽度，别溢出屏幕 */

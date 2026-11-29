@@ -3408,6 +3408,7 @@ if (el.btnVoice) {
 if (el.voiceWake) {
   el.voiceWake.addEventListener('change', () => {
     if (el.voiceWake.checked) startWake();
+    renderWakeStat();
     else stopWake();
   });
   // 不自动恢复常驻监听：麦克风必须由用户手势开启，自动启动会被浏览器拒绝
@@ -4792,6 +4793,27 @@ function davSetMode(mode) {
   davEl('davClose').addEventListener('click', () => { dav.pop.hidden = true; });
   const proxyBtn = davEl('ddFixProxy');
   if (proxyBtn) proxyBtn.addEventListener('click', ddEnableProxy);
+
+/* 语音唤醒开关：设置里一行就能开/关，不用先点语音按钮 */
+function renderWakeStat() {
+  const box = document.getElementById('wakeStat');
+  if (box) box.textContent = voiceCfg.wake ? '已开启 · 说「你好小黑」' : '关闭';
+}
+
+function toggleWake() {
+  if (voiceCfg.wake) {
+    stopWake();
+    if (el.voiceBar) el.voiceBar.hidden = true;
+  } else {
+    startWake();
+  }
+  if (el.voiceWake) el.voiceWake.checked = !!voiceCfg.wake;
+  renderWakeStat();
+}
+
+document.querySelectorAll('[data-act="wake"]').forEach(b => {
+  b.addEventListener('click', toggleWake);
+});
 
   const addAll = davEl('davAddAll');
   if (addAll) addAll.addEventListener('click', ddAddFolder);

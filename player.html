@@ -70,6 +70,8 @@ svg { width: 20px; height: 20px; fill: currentColor; }
 .list-wrap {
   flex: 1;
   min-width: 0;
+  min-height: 0;          /* 关键：不写这行，高度会被内容撑开，列表就滚不动 */
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   padding: 0 12px;
@@ -86,7 +88,7 @@ svg { width: 20px; height: 20px; fill: currentColor; }
   letter-spacing: 1px;
 }
 .col-like { text-align: right; }
-.viewport { flex: 1; overflow-y: auto; overflow-x: hidden; position: relative; }
+.viewport { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; position: relative; -webkit-overflow-scrolling: touch; }
 .viewport::-webkit-scrollbar { width: 10px; }
 .viewport::-webkit-scrollbar-thumb { background: #262629; border-radius: 10px; }
 .viewport::-webkit-scrollbar-thumb:hover { background: #34343a; }
@@ -847,10 +849,10 @@ body.playing .icon.play .p-pause { display: block; }
 }
 
 /* ---------- 歌词字号 ---------- */
-:root { --ly-size: 18px; }
-body.ly-sm { --ly-size: 15px; }
-body.ly-md { --ly-size: 18px; }
-body.ly-lg { --ly-size: 23px; }
+:root { --ly-size: 23px; }
+body.ly-sm { --ly-size: 18px; }
+body.ly-md { --ly-size: 23px; }
+body.ly-lg { --ly-size: 30px; }
 
 /* 控制栏常显（不再自动隐藏） */
 
@@ -1175,8 +1177,8 @@ body.bg-custom::after {
   .icon.play svg { width: 26px; height: 26px; }
   .side { justify-content: center; flex-wrap: wrap; gap: 4px 8px; }
   .text-btn, .mode { padding: 7px 9px; font-size: 12px; }
-  .ktv-cur { font-size: 22px; }
-  .ktv-next { font-size: 15px; }
+  .ktv-cur { font-size: 26px; }
+  .ktv-next { font-size: 17px; }
   .volume .bar.small { width: 60px; }
 
   /* 弹层铺满宽度，别溢出屏幕 */
@@ -1532,7 +1534,10 @@ input, textarea, .settings input, .settings textarea, #diagText {
           <span>3D 空间音效</span><em>声源方位、绕转</em>
         </button>
         <button class="set-row" data-act="voice">
-          <span>语音播放</span><em>说话点歌、唤醒词</em>
+          <span>语音播放</span><em>说话点歌</em>
+        </button>
+        <button class="set-row" data-act="wake">
+          <span>语音唤醒</span><em id="wakeStat">关闭</em>
         </button>
         <button class="set-row" data-act="out">
           <span>输出设备</span><em>切到车载蓝牙等</em>
@@ -5510,6 +5515,7 @@ if (el.btnVoice) {
 if (el.voiceWake) {
   el.voiceWake.addEventListener('change', () => {
     if (el.voiceWake.checked) startWake();
+    renderWakeStat();
     else stopWake();
   });
   // 不自动恢复常驻监听：麦克风必须由用户手势开启，自动启动会被浏览器拒绝
@@ -6894,6 +6900,27 @@ function davSetMode(mode) {
   davEl('davClose').addEventListener('click', () => { dav.pop.hidden = true; });
   const proxyBtn = davEl('ddFixProxy');
   if (proxyBtn) proxyBtn.addEventListener('click', ddEnableProxy);
+
+/* 语音唤醒开关：设置里一行就能开/关，不用先点语音按钮 */
+function renderWakeStat() {
+  const box = document.getElementById('wakeStat');
+  if (box) box.textContent = voiceCfg.wake ? '已开启 · 说「你好小黑」' : '关闭';
+}
+
+function toggleWake() {
+  if (voiceCfg.wake) {
+    stopWake();
+    if (el.voiceBar) el.voiceBar.hidden = true;
+  } else {
+    startWake();
+  }
+  if (el.voiceWake) el.voiceWake.checked = !!voiceCfg.wake;
+  renderWakeStat();
+}
+
+document.querySelectorAll('[data-act="wake"]').forEach(b => {
+  b.addEventListener('click', toggleWake);
+});
 
   const addAll = davEl('davAddAll');
   if (addAll) addAll.addEventListener('click', ddAddFolder);
