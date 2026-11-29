@@ -517,20 +517,18 @@ function diagText() {
   return head.concat(errs, [''], fes).join('\n');
 }
 
-async function hardUpdate() {
+/* 刷新到最新版：只加一个时间戳重载。
+   之前那版会先注销 Service Worker 再清缓存，安卓 Chrome 上容易判成“页面异常退出”，
+   而且清缓存过程本身很卡；改成轻量刷新就够了（页面本身是 network-first，
+   资源地址每次发布都带新的 ?v=）。 */
+function hardUpdate() {
   try {
-    if (navigator.serviceWorker) {
-      const regs = await navigator.serviceWorker.getRegistrations();
-      await Promise.all(regs.map(r => r.unregister()));
-    }
-  } catch (e) {}
-  try {
-    if (window.caches) {
-      const keys = await caches.keys();
-      await Promise.all(keys.map(k => caches.delete(k)));
-    }
-  } catch (e) {}
-  location.reload();
+    const u = new URL(location.href);
+    u.searchParams.set('fresh', String(Date.now()));
+    location.replace(u.toString());
+  } catch (e) {
+    location.reload();
+  }
 }
 
 function save(key, value) {
