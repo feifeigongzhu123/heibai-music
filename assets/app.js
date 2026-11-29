@@ -758,6 +758,7 @@ async function playIndex(i, { autoplay = true } = {}) {
     try {
       await ddRefreshUrl(t);
       if (!t.playUrl) throw new Error('没拿到播放地址');
+      if (!/^blob:/.test(t.playUrl)) await ddBlobPlayable(t);
     } catch (e) {
       const msg = ddErrText(e);
       el.meta.textContent = '这首打不开：' + msg;
@@ -4098,6 +4099,51 @@ async function ddApi(path, body, needToken, base) {
     throw new Error(json.message || ('HTTP ' + res.status));
   }
   return json;
+}
+
+/* HTTPS 页面不能直接播 HTTP 音频（混合内容，audio 会报 code=4），
+   但 fetch 是允许的 —— 所以遇到这种情况先把字节取下来转成 blob 再播。
+   只保留最近 3 首，避免内存堆积。 */
+const blobKeep = [];
+
+async function ddBlobPlayable(track) {
+  const url = track.playUrl || '';
+  if (!url) return;
+  const needBlob = (location.protocol === 'https:' && /^http:\/\//i.test(url))
+    || /^https:\/\/(127\.0\.0\.1|localhost)/i.test(url);   // 自签证书也别直接喂给 audio
+  if (!needBlob) return;
+
+  el.meta.textContent = '正在读取音频…';
+  const r = await ddFetch(url, { method: 'GET' }, 120000);
+  if (!r.ok) throw new Error('音频下载失败 HTTP ' + r.status);
+
+  const parts = [];
+  let got = 0;
+  if (r.body && r.body.getReader) {
+    const reader = r.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      parts.push(value);
+      got += value.length;
+      if (got > 200 * 1024 * 1024) throw new Error('文件过大');
+      el.meta.textContent = '正在读取音频 ' + Math.round(got / 1048576) + ' MB';
+    }
+  } else {
+    parts.push(new Uint8Array(await r.arrayBuffer()));
+  }
+
+  const blob = new Blob(parts, { type: 'audio/mpeg' });
+  const blobUrl = URL.createObjectURL(blob);
+  track.playUrl = blobUrl;
+  track.blobbed = true;
+
+  blobKeep.push(blobUrl);
+  while (blobKeep.length > 3) {
+    const old = blobKeep.shift();
+    try { URL.revokeObjectURL(old); } catch (e) {}
+  }
+  el.meta.textContent = '音频已就绪 ' + Math.round(blob.size / 1048576) + ' MB';
 }
 
 /* 把 /api/fs/get 的结果变成“浏览器能直接用”的地址。
