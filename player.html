@@ -1548,12 +1548,6 @@ input, textarea, .settings input, .settings textarea, #diagText {
         <button class="set-row" data-act="fetchly">
           <span>批量抓取歌词</span><em id="lyricsMissing">统计中…</em>
         </button>
-        <button class="set-row" data-act="local">
-          <span>选手机里的歌</span><em>可一次多选，最稳</em>
-        </button>
-        <button class="set-row" data-act="phonefolder">
-          <span>选文件夹播放</span><em>先能播，再决定存不存</em>
-        </button>
         <button class="set-row" data-act="phonestat">
           <span>手机曲库</span><em>统计中…</em>
         </button>
@@ -1571,6 +1565,9 @@ input, textarea, .settings input, .settings textarea, #diagText {
         </button>
         <button class="set-row" data-act="plload">
           <span>按歌单加载</span><em>m3u / txt / csv</em>
+        </button>
+        <button class="set-row" data-act="amb">
+          <span>背景音</span><em id="ambStat">关闭</em>
         </button>
         <button class="set-row" data-act="diag">
           <span>诊断信息</span><em>出错时复制给开发者</em>
@@ -1597,9 +1594,6 @@ input, textarea, .settings input, .settings textarea, #diagText {
           <span>音量 <b id="setVolVal">—</b></span>
           <input id="setVol" class="set-input" type="range" min="0" max="100" step="1" value="80">
         </div>
-        <button class="set-row" data-act="pink">
-          <span>粉噪声测试</span><em id="pinkStat">播放 / 停止</em>
-        </button>
         <div class="set-row static">
           <span>歌词字号</span>
           <div class="seg" id="lySizeSeg">
@@ -1724,6 +1718,30 @@ input, textarea, .settings input, .settings textarea, #diagText {
       <button class="text-btn" id="plGo">开始匹配并加入</button>
       <span class="fx-tip" id="plStat"></span>
     </div>
+  </div>
+
+  <div class="dav-pop" id="ambPop" hidden>
+    <div class="fx-head">
+      <span>背景音</span>
+      <button class="lyrics-close" id="ambClose" title="关闭">✕</button>
+    </div>
+    <p class="out-tip">
+      和音乐一起播放的环境声，用来盖住路噪、胎噪。音量独立于音乐。
+    </p>
+    <div class="seg" id="ambSeg">
+      <button data-amb="off" class="on">关闭</button>
+      <button data-amb="sea">海浪</button>
+      <button data-amb="rain">下雨</button>
+      <button data-amb="whale">鲸鱼</button>
+      <button data-amb="wind">风声</button>
+      <button data-amb="cabin">车厢</button>
+    </div>
+    <div class="fx-row" style="margin-top:14px">
+      <span>音量</span>
+      <input type="range" id="ambVol" min="0" max="100" value="25">
+      <span class="val" id="ambVolVal">25%</span>
+    </div>
+    <p class="out-tip" id="ambTip">推荐：高速优先「海浪」，市区优先「下雨」或「车厢」。</p>
   </div>
 
   <div class="import-pop" id="importPop" hidden>
@@ -7215,50 +7233,228 @@ function davSetMode(mode) {
   const proxyBtn = davEl('ddFixProxy');
   if (proxyBtn) proxyBtn.addEventListener('click', ddEnableProxy);
 
-/* 粉噪声测试：直接走一条最简链路出声，用来听车机/系统的实际表现 */
-const pinkState = { ctx: null, src: null, gain: null };
+/* ---------- 背景音（环境声，实时合成） ----------
+   目的：用稳定的掩蔽声盖住胎噪/风噪。全部用 Web Audio 生成，不占流量。
+   sea 海浪 / rain 下雨 / whale 鲸鱼 / wind 风声 / cabin 车厢低频轰鸣 */
+const amb = { kind: 'off', vol: 0.25, ctx: null, out: null, parts: [] };
 
-function pinkToggle() {
-  const stat = document.getElementById('pinkStat');
-  if (pinkState.src) {
-    try { pinkState.src.stop(); } catch (e) {}
-    try { pinkState.ctx.close(); } catch (e) {}
-    pinkState.ctx = pinkState.src = pinkState.gain = null;
-    if (stat) stat.textContent = '播放 / 停止';
-    return;
+function ambCtx() {
+  if (fx.ctx) return fx.ctx;
+  if (!amb.ctx) {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    amb.ctx = new Ctx();
   }
-  const Ctx = window.AudioContext || window.webkitAudioContext;
-  const ctx = new Ctx();
-  pinkState.ctx = ctx;
-  const rate = ctx.sampleRate;
-  const len = Math.floor(rate * 5);
-  const buf = ctx.createBuffer(1, len, rate);
-  const d = buf.getChannelData(0);
-  // 粉噪（Voss-McCartney）
-  let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
-  for (let i = 0; i < len; i++) {
-    const w = Math.random() * 2 - 1;
-    b0 = 0.99886 * b0 + w * 0.0555179; b1 = 0.99332 * b1 + w * 0.0750759;
-    b2 = 0.96900 * b2 + w * 0.1538520; b3 = 0.86650 * b3 + w * 0.3104856;
-    b4 = 0.55000 * b4 + w * 0.5329522; b5 = -0.7616 * b5 - w * 0.0168980;
-    d[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362) * 0.08;
-    b6 = w * 0.115926;
-  }
-  const src = ctx.createBufferSource();
-  src.buffer = buf;
-  src.loop = true;
-  const g = ctx.createGain();
-  g.gain.value = Math.max(0.05, state.volume);
-  src.connect(g).connect(ctx.destination);
-  src.start();
-  pinkState.src = src;
-  pinkState.gain = g;
-  if (stat) stat.textContent = '播放中 · 点一下停止';
+  return amb.ctx;
 }
 
-document.querySelectorAll('[data-act="pink"]').forEach(b => {
-  b.addEventListener('click', pinkToggle);
-});
+function noiseBuffer(ctx, seconds, brown) {
+  const rate = ctx.sampleRate;
+  const len = Math.floor(rate * seconds);
+  const buf = ctx.createBuffer(1, len, rate);
+  const d = buf.getChannelData(0);
+  if (brown) {
+    let last = 0;
+    for (let i = 0; i < len; i++) {
+      const w = Math.random() * 2 - 1;
+      last = (last + 0.02 * w) / 1.02;
+      d[i] = last * 3.5;
+    }
+  } else {
+    let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+    for (let i = 0; i < len; i++) {
+      const w = Math.random() * 2 - 1;
+      b0 = 0.99886 * b0 + w * 0.0555179; b1 = 0.99332 * b1 + w * 0.0750759;
+      b2 = 0.96900 * b2 + w * 0.1538520; b3 = 0.86650 * b3 + w * 0.3104856;
+      b4 = 0.55000 * b4 + w * 0.5329522; b5 = -0.7616 * b5 - w * 0.0168980;
+      d[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362) * 0.12;
+      b6 = w * 0.115926;
+    }
+  }
+  return buf;
+}
+
+function ambStop() {
+  for (const p of amb.parts) {
+    try { p.stop && p.stop(); } catch (e) {}
+    try { p.disconnect && p.disconnect(); } catch (e) {}
+  }
+  amb.parts = [];
+  if (amb.out) { try { amb.out.disconnect(); } catch (e) {} amb.out = null; }
+}
+
+function ambBuild(kind) {
+  const ctx = ambCtx();
+  if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+
+  const out = ctx.createGain();
+  out.gain.value = amb.vol;
+  out.connect(ctx.destination);
+  amb.out = out;
+
+  const add = (node) => { amb.parts.push(node); return node; };
+
+  if (kind === 'sea' || kind === 'whale') {
+    // 海浪：棕噪 → 低通，叠一层 0.07Hz 的慢起伏
+    const src = add(ctx.createBufferSource());
+    src.buffer = noiseBuffer(ctx, 8, true);
+    src.loop = true;
+    const lp = add(ctx.createBiquadFilter());
+    lp.type = 'lowpass';
+    lp.frequency.value = kind === 'whale' ? 420 : 750;
+    const lfo = add(ctx.createOscillator());
+    lfo.frequency.value = 0.07;
+    const lfoGain = add(ctx.createGain());
+    lfoGain.gain.value = kind === 'whale' ? 90 : 260;
+    lfo.connect(lfoGain).connect(lp.frequency);
+    const swell = add(ctx.createGain());
+    swell.gain.value = 0.75;
+    const swLfo = add(ctx.createOscillator());
+    swLfo.frequency.value = 0.07;
+    const swGain = add(ctx.createGain());
+    swGain.gain.value = 0.25;
+    swLfo.connect(swGain).connect(swell.gain);
+    src.connect(lp).connect(swell).connect(out);
+    src.start(); lfo.start(); swLfo.start();
+  }
+
+  if (kind === 'rain') {
+    // 雨：粉噪高频层 + 轻微阵风起伏
+    const src = add(ctx.createBufferSource());
+    src.buffer = noiseBuffer(ctx, 8, false);
+    src.loop = true;
+    const hp = add(ctx.createBiquadFilter());
+    hp.type = 'highpass';
+    hp.frequency.value = 1100;
+    const lp = add(ctx.createBiquadFilter());
+    lp.type = 'lowpass';
+    lp.frequency.value = 9000;
+    const g = add(ctx.createGain());
+    g.gain.value = 0.9;
+    const lfo = add(ctx.createOscillator());
+    lfo.frequency.value = 0.23;
+    const lg = add(ctx.createGain());
+    lg.gain.value = 0.12;
+    lfo.connect(lg).connect(g.gain);
+    src.connect(hp).connect(lp).connect(g).connect(out);
+    src.start(); lfo.start();
+  }
+
+  if (kind === 'wind') {
+    // 风：带通扫频
+    const src = add(ctx.createBufferSource());
+    src.buffer = noiseBuffer(ctx, 8, false);
+    src.loop = true;
+    const bp = add(ctx.createBiquadFilter());
+    bp.type = 'bandpass';
+    bp.Q.value = 0.9;
+    bp.frequency.value = 600;
+    const lfo = add(ctx.createOscillator());
+    lfo.frequency.value = 0.09;
+    const lg = add(ctx.createGain());
+    lg.gain.value = 320;
+    lfo.connect(lg).connect(bp.frequency);
+    src.connect(bp).connect(out);
+    src.start(); lfo.start();
+  }
+
+  if (kind === 'cabin') {
+    // 车厢：低频轰鸣 + 一点点中频噪声（更接近真实车内）
+    const src = add(ctx.createBufferSource());
+    src.buffer = noiseBuffer(ctx, 8, true);
+    src.loop = true;
+    const lp = add(ctx.createBiquadFilter());
+    lp.type = 'lowpass';
+    lp.frequency.value = 220;
+    const g = add(ctx.createGain());
+    g.gain.value = 1.1;
+    src.connect(lp).connect(g).connect(out);
+    src.start();
+
+    const hiss = add(ctx.createBufferSource());
+    hiss.buffer = noiseBuffer(ctx, 8, false);
+    hiss.loop = true;
+    const hbp = add(ctx.createBiquadFilter());
+    hbp.type = 'bandpass';
+    hbp.frequency.value = 2400;
+    hbp.Q.value = 0.6;
+    const hg = add(ctx.createGain());
+    hg.gain.value = 0.08;
+    hiss.connect(hbp).connect(hg).connect(out);
+    hiss.start();
+  }
+
+  if (kind === 'whale') {
+    // 鲸鱼：两条缓慢滑音的 sine，混在海浪床上
+    for (let i = 0; i < 2; i++) {
+      const osc = add(ctx.createOscillator());
+      osc.type = 'sine';
+      const base = i ? 130 : 92;
+      osc.frequency.value = base;
+      const lfo = add(ctx.createOscillator());
+      lfo.frequency.value = i ? 0.035 : 0.026;
+      const lg = add(ctx.createGain());
+      lg.gain.value = i ? 55 : 38;
+      lfo.connect(lg).connect(osc.frequency);
+      const g = add(ctx.createGain());
+      g.gain.value = 0.10;
+      osc.connect(g).connect(out);
+      osc.start(); lfo.start();
+    }
+  }
+}
+
+function ambApply(kind) {
+  ambStop();
+  amb.kind = kind || 'off';
+  if (amb.kind !== 'off') ambBuild(amb.kind);
+
+  save('amb', { kind: amb.kind, vol: amb.vol });
+  const stat = document.getElementById('ambStat');
+  const label = { off: '关闭', sea: '海浪', rain: '下雨', whale: '鲸鱼', wind: '风声', cabin: '车厢' };
+  if (stat) stat.textContent = label[amb.kind] || '关闭';
+  const seg = document.getElementById('ambSeg');
+  if (seg) seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.amb === amb.kind));
+}
+
+(() => {
+  const saved = restore('amb', { kind: 'off', vol: 0.25 }) || {};
+  amb.vol = typeof saved.vol === 'number' ? saved.vol : 0.25;
+  amb.kind = saved.kind || 'off';
+
+  const row = document.querySelector('[data-act="amb"]');
+  const pop = document.getElementById('ambPop');
+  if (row && pop) {
+    row.addEventListener('click', () => {
+      pop.hidden = !pop.hidden;
+      settingsOpen(false);
+      const stat = document.getElementById('ambStat');
+      if (stat) stat.textContent = { off: '关闭', sea: '海浪', rain: '下雨', whale: '鲸鱼', wind: '风声', cabin: '车厢' }[amb.kind] || '关闭';
+      const seg = document.getElementById('ambSeg');
+      if (seg) seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.amb === amb.kind));
+    });
+  }
+  const close = document.getElementById('ambClose');
+  if (close) close.addEventListener('click', () => { pop.hidden = true; });
+
+  const seg = document.getElementById('ambSeg');
+  if (seg) seg.addEventListener('click', (ev) => {
+    const b = ev.target.closest('button');
+    if (b && b.dataset.amb) ambApply(b.dataset.amb);
+  });
+
+  const vol = document.getElementById('ambVol');
+  const volVal = document.getElementById('ambVolVal');
+  if (vol) {
+    vol.value = String(Math.round(amb.vol * 100));
+    if (volVal) volVal.textContent = vol.value + '%';
+    vol.addEventListener('input', () => {
+      amb.vol = Number(vol.value) / 100;
+      if (volVal) volVal.textContent = vol.value + '%';
+      if (amb.out) amb.out.gain.value = amb.vol;
+      save('amb', { kind: amb.kind, vol: amb.vol });
+    });
+  }
+})();
 
 /* 语音唤醒开关：设置里一行就能开/关，不用先点语音按钮 */
 function renderWakeStat() {

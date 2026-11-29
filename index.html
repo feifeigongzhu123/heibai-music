@@ -7,9 +7,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>黑白音乐</title>
-<link rel="manifest" href="manifest.webmanifest?v=20261129162445">
+<link rel="manifest" href="manifest.webmanifest?v=20261129162842">
 <link rel="apple-touch-icon" href="assets/icon-180.png">
-<link rel="stylesheet" href="assets/style.css?v=20261129162445">
+<link rel="stylesheet" href="assets/style.css?v=20261129162842">
 </head>
 <body>
 <header class="topbar">
@@ -157,12 +157,6 @@
         <button class="set-row" data-act="fetchly">
           <span>批量抓取歌词</span><em id="lyricsMissing">统计中…</em>
         </button>
-        <button class="set-row" data-act="local">
-          <span>选手机里的歌</span><em>可一次多选，最稳</em>
-        </button>
-        <button class="set-row" data-act="phonefolder">
-          <span>选文件夹播放</span><em>先能播，再决定存不存</em>
-        </button>
         <button class="set-row" data-act="phonestat">
           <span>手机曲库</span><em>统计中…</em>
         </button>
@@ -180,6 +174,9 @@
         </button>
         <button class="set-row" data-act="plload">
           <span>按歌单加载</span><em>m3u / txt / csv</em>
+        </button>
+        <button class="set-row" data-act="amb">
+          <span>背景音</span><em id="ambStat">关闭</em>
         </button>
         <button class="set-row" data-act="diag">
           <span>诊断信息</span><em>出错时复制给开发者</em>
@@ -206,9 +203,6 @@
           <span>音量 <b id="setVolVal">—</b></span>
           <input id="setVol" class="set-input" type="range" min="0" max="100" step="1" value="80">
         </div>
-        <button class="set-row" data-act="pink">
-          <span>粉噪声测试</span><em id="pinkStat">播放 / 停止</em>
-        </button>
         <div class="set-row static">
           <span>歌词字号</span>
           <div class="seg" id="lySizeSeg">
@@ -333,6 +327,30 @@
       <button class="text-btn" id="plGo">开始匹配并加入</button>
       <span class="fx-tip" id="plStat"></span>
     </div>
+  </div>
+
+  <div class="dav-pop" id="ambPop" hidden>
+    <div class="fx-head">
+      <span>背景音</span>
+      <button class="lyrics-close" id="ambClose" title="关闭">✕</button>
+    </div>
+    <p class="out-tip">
+      和音乐一起播放的环境声，用来盖住路噪、胎噪。音量独立于音乐。
+    </p>
+    <div class="seg" id="ambSeg">
+      <button data-amb="off" class="on">关闭</button>
+      <button data-amb="sea">海浪</button>
+      <button data-amb="rain">下雨</button>
+      <button data-amb="whale">鲸鱼</button>
+      <button data-amb="wind">风声</button>
+      <button data-amb="cabin">车厢</button>
+    </div>
+    <div class="fx-row" style="margin-top:14px">
+      <span>音量</span>
+      <input type="range" id="ambVol" min="0" max="100" value="25">
+      <span class="val" id="ambVolVal">25%</span>
+    </div>
+    <p class="out-tip" id="ambTip">推荐：高速优先「海浪」，市区优先「下雨」或「车厢」。</p>
   </div>
 
   <div class="import-pop" id="importPop" hidden>
@@ -475,7 +493,7 @@
 <audio id="audio" preload="metadata" crossorigin="anonymous"></audio>
 <input id="filePicker" type="file" accept="audio/*,.mp3,.wav,.flac,.m4a,.ape,.ogg" multiple hidden>
   <input id="folderPicker" type="file" webkitdirectory directory multiple hidden>
-<script src="assets/fx-core.js?v=20261129162445"></script>
-<script src="assets/app.js?v=20261129162445"></script>
+<script src="assets/fx-core.js?v=20261129162842"></script>
+<script src="assets/app.js?v=20261129162842"></script>
 </body>
 </html>
