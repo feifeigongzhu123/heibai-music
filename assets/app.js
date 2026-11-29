@@ -4169,6 +4169,16 @@ function ddPickUrl(base, davPath, data) {
   return raw;
 }
 
+/* Alist 的管理接口里，列表类的是 GET，修改类的是 POST */
+async function ddGet(path, timeout) {
+  const headers = {};
+  if (dd.token) headers.Authorization = dd.token;
+  const res = await ddFetch((dd.base || '').replace(/\/+$/, '') + path, { method: 'GET', headers }, timeout || 15000);
+  const json = await res.json().catch(() => ({}));
+  if (json.code && json.code !== 200) throw new Error(json.message || ('HTTP ' + res.status));
+  return json;
+}
+
 /* 开启“Web 代理”（web_proxy）：有些存储默认关着，Alist 就不许走 /p/ 转发，
    结果直链是外部 CDN、播放器又需要 CORS，就播不了。
    这里用管理接口把该存储的 web_proxy 打开（可逆，用户可随时在 Alist 里关回去）。 */
@@ -4179,12 +4189,13 @@ async function ddEnableProxy() {
   ddStatus('正在读取存储列表…');
   let list;
   try {
-    list = await ddApi('/api/admin/storage/list', {}, true);
+    list = await ddGet('/api/admin/storage/list');
   } catch (e) {
     ddStatus('读取失败：' + ddErrText(e) + '\n（账号需要有管理权限）', 'err');
     return;
   }
-  const items = (list.data && list.data.content) || list.data || [];
+  const d = list.data;
+  const items = Array.isArray(d) ? d : ((d && d.content) || []);
   const targets = items.filter(st => !st.web_proxy && st.driver !== 'Local');
   if (!targets.length) {
     ddStatus('所有存储都已经开启转发了；如果还播不了，多半是别的原因', 'err');
