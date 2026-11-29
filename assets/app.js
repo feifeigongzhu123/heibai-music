@@ -759,7 +759,9 @@ async function playIndex(i, { autoplay = true } = {}) {
     try {
       await ddRefreshUrl(t);
       if (!t.playUrl) throw new Error('没拿到播放地址');
-      if (!/^blob:/.test(t.playUrl)) await ddBlobPlayable(t);
+      if (!/^blob:/.test(t.playUrl) && location.protocol === 'https:' && /^http:\/\//i.test(t.playUrl)) {
+        await ddBlobPlayable(t);      // 混合内容只能先取字节；https 地址交给下面直连
+      }
     } catch (e) {
       const msg = ddErrText(e);
       el.meta.textContent = '这首打不开：' + msg;
@@ -946,9 +948,16 @@ el.audio.addEventListener('error', () => {
   const base = audioUrl(t);
   const plain = base.split('&fix=1')[0];
 
-  // 地址层面的问题优先说明（自签证书 / 混合内容），否则后面会覆盖成泛泛的“播放失败”
-  if (/^https:\/\/(127\.0\.0\.1|localhost)/i.test(base)) {
-    el.nowArtist.textContent = '音频被拒：网盘是自签 HTTPS，改成 http://127.0.0.1:端口 试试';
+  // 自签 HTTPS 直连失败：自动改成 blob 再试一次（很多机型只在子资源上拒证书）
+  if (/^https:\/\/(127\.0\.0\.1|localhost)/i.test(base) && !t.blobTried) {
+    t.blobTried = true;
+    el.nowArtist.textContent = '正在改用本地缓冲播放…';
+    ddBlobPlayable(t).then(() => {
+      el.audio.src = audioUrl(t);
+      el.audio.play().catch(() => {});
+    }).catch(() => {
+      el.nowArtist.textContent = '音频被拒：改用 http://127.0.0.1:端口 试试';
+    });
     return;
   }
   if (location.protocol === 'https:' && /^http:\/\/(127\.0\.0\.1|localhost)/i.test(base)) {
