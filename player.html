@@ -6216,7 +6216,10 @@ async function ddBlobPlayable(track) {
     try {
       const resp = await ddFetch(t.url, { method: 'GET', ...t.opts }, 120000);
       if (resp.ok) { r = resp; break; }
-      lastErr = 'HTTP ' + resp.status;
+      // 把服务端的原话带出来，便于定位（Alist/阿里云会返回 JSON 错误信息）
+      let detail = '';
+      try { detail = (await resp.text()).slice(0, 160).replace(/\s+/g, ' '); } catch (e) {}
+      lastErr = 'HTTP ' + resp.status + (detail ? ' · ' + detail : '');
     } catch (e) {
       lastErr = ddErrText(e);
     }
