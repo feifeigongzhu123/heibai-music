@@ -869,6 +869,20 @@ function updateMediaSession(t) {
 
 /* ---------- 事件绑定 ---------- */
 el.viewport.addEventListener('scroll', () => renderWindow(false), { passive: true });
+
+/* 兜底：有些环境（WebView / 抽风的内核）不派发 scroll 事件，
+   表现为“列表能拉动但内容不变”。这里逐帧比一次 scrollTop，变了就重绘。
+   renderWindow 内部有区间判等，代价极小。 */
+let lastTop = -1;
+(function watchScroll() {
+  requestAnimationFrame(watchScroll);
+  if (document.hidden) return;
+  const top = el.viewport.scrollTop;
+  if (top !== lastTop) {
+    lastTop = top;
+    renderWindow(false);
+  }
+})();
 window.addEventListener('resize', () => renderWindow(true));
 
 el.rows.addEventListener('click', ev => {
