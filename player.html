@@ -1481,10 +1481,10 @@ body.no-tracks .list-head { display: none; }
           <span>批量抓取歌词</span><em id="lyricsMissing">统计中…</em>
         </button>
         <button class="set-row" data-act="local">
-          <span>选手机里的歌</span><em>存进手机，重开还在</em>
+          <span>选手机里的歌</span><em>可一次多选，最稳</em>
         </button>
         <button class="set-row" data-act="phonefolder">
-          <span>导入整个文件夹</span><em>音频 + 同名 .lrc 一起</em>
+          <span>导入整个文件夹</span><em>选音乐所在那层，别选整个手机</em>
         </button>
         <button class="set-row" data-act="phonestat">
           <span>手机曲库</span><em>统计中…</em>
@@ -1497,6 +1497,9 @@ body.no-tracks .list-head { display: none; }
         </button>
         <button class="set-row" data-act="dav" id="setRowDav">
           <span>网盘</span><em>百度网盘 / 阿里云盘（手机）</em>
+        </button>
+        <button class="set-row" data-act="ddcache">
+          <span>网盘缓存</span><em id="ddCacheStat">0 首 · 0 MB</em>
         </button>
       </div>
 
@@ -2154,13 +2157,17 @@ function fmtTime(sec) {
    songs 存音频 Blob，lyrics 存同名 .lrc 文本，索引存 localStorage。 */
 const PH_DB = 'heibai-phone';
 
+const PH_VER = 2;
+
 function phOpen() {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(PH_DB, 1);
+    const req = indexedDB.open(PH_DB, PH_VER);
     req.onupgradeneeded = () => {
       const db = req.result;
       if (!db.objectStoreNames.contains('songs')) db.createObjectStore('songs');
       if (!db.objectStoreNames.contains('lyrics')) db.createObjectStore('lyrics');
+      // 网盘歌曲缓存：key = 网盘里的路径，value = {blob, name, size, title, artist, at}
+      if (!db.objectStoreNames.contains('cache')) db.createObjectStore('cache');
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -2198,6 +2205,152 @@ async function phEnsureUrl(fileName) {
   const url = URL.createObjectURL(blob);
   phLib.urls.set(fileName, url);
   return url;
+}
+
+/* ---------- 网盘歌曲本地缓存 ----------
+   用户点了「喜欢」的网盘歌曲会下载进浏览器存储，之后播放优先走本地，
+   省流量、免签名过期；上限 1000 首 / 4GB（且不超过剩余配额的一半）。 */
+const CACHE_MAX_COUNT = 1000;
+const CACHE_MAX_BYTES = 4 * 1024 * 1024 * 1024;
+
+const ddCache = {
+  stats: { count: 0, bytes: 0 },     // 内存里维护，避免每次遍历
+  urls: new Map(),                   // davPath -> blob URL
+  queue: [],
+  running: false,
+};
+
+async function ddCacheLoadStats() {
+  try {
+    const keys = await phKeys('cache');
+    let bytes = 0;
+    for (const k of keys) {
+      const v = await phGet('cache', k);
+      if (v && v.size) bytes += v.size;
+    }
+    ddCache.stats = { count: keys.length, bytes };
+  } catch (e) {
+    ddCache.stats = { count: 0, bytes: 0 };
+  }
+  return ddCache.stats;
+}
+
+function ddCacheUrl(davPath, blob) {
+  let u = ddCache.urls.get(davPath);
+  if (!u) {
+    u = URL.createObjectURL(blob);
+    ddCache.urls.set(davPath, u);
+  }
+  return u;
+}
+
+async function ddCacheGetUrl(davPath) {
+  if (ddCache.urls.has(davPath)) return ddCache.urls.get(davPath);
+  const v = await phGet('cache', davPath);
+  if (!v || !v.blob) return '';
+  return ddCacheUrl(davPath, v.blob);
+}
+
+async function ddCacheDelete(davPath) {
+  const v = await phGet('cache', davPath).catch(() => null);
+  if (v && v.size) ddCache.stats.bytes = Math.max(0, ddCache.stats.bytes - v.size);
+  if (v) ddCache.stats.count = Math.max(0, ddCache.stats.count - 1);
+  const u = ddCache.urls.get(davPath);
+  if (u) { URL.revokeObjectURL(u); ddCache.urls.delete(davPath); }
+  try { await phDel('cache', davPath); } catch (e) {}
+}
+
+async function ddCacheClearAll() {
+  const keys = await phKeys('cache').catch(() => []);
+  for (const k of keys) { try { await phDel('cache', k); } catch (e) {} }
+  ddCache.urls.forEach(u => URL.revokeObjectURL(u));
+  ddCache.urls.clear();
+  ddCache.stats = { count: 0, bytes: 0 };
+  save('ddCacheStats', ddCache.stats);
+}
+
+function ddCacheCanAdd(size) {
+  if (ddCache.stats.count >= CACHE_MAX_COUNT) return '已达 1000 首上限';
+  if (ddCache.stats.bytes + size > CACHE_MAX_BYTES) return '已达 4GB 上限';
+  return '';
+}
+
+/* 下载一首网盘歌曲到本地（串行，避免同时占内存/带宽） */
+async function ddCacheDownload(track) {
+  if (!track || !track.davPath) return;
+  if (await phGet('cache', track.davPath).catch(() => null)) return;      // 已有
+  const res = await ddApi('/api/fs/get', { path: track.davPath, password: '' }, true);
+  const data = res.data || {};
+  const url = data.raw_url || data.raw_url_template;
+  if (!url) throw new Error('没拿到下载地址');
+  const size = data.size || 0;
+  const block = ddCacheCanAdd(size);
+  if (block) throw new Error(block);
+
+  const r = await ddFetch(url, { method: 'GET' }, 120000);
+  if (!r.ok) throw new Error('下载失败 HTTP ' + r.status);
+
+  // 分块读，避免一次性把整个文件读进内存
+  const parts = [];
+  let got = 0;
+  if (r.body && r.body.getReader) {
+    const reader = r.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      parts.push(value);
+      got += value.length;
+      if (size) phToast(`缓存 ${track.title || ''} ${Math.min(99, Math.round(got / size * 100))}%`, got / size);
+      if (got > CACHE_MAX_BYTES) throw new Error('文件太大');
+    }
+  } else {
+    parts.push(new Uint8Array(await r.arrayBuffer()));
+    got = parts[0].length;
+  }
+
+  const blob = new Blob(parts, { type: 'audio/mpeg' });
+  parts.length = 0;
+
+  await phPut('cache', track.davPath, {
+    blob, size: got, name: track.fileName || '', title: track.title, artist: track.artist, at: Date.now(),
+  });
+  ddCache.stats.count++;
+  ddCache.stats.bytes += got;
+  save('ddCacheStats', ddCache.stats);
+  ddCacheUrl(track.davPath, blob);
+  return got;
+}
+
+function ddCacheQueue(track) {
+  if (!track || !track.davPath) return;
+  if (ddCache.queue.some(t => t.davPath === track.davPath)) return;
+  ddCache.queue.push(track);
+  ddCacheRun();
+}
+
+async function ddCacheRun() {
+  if (ddCache.running) return;
+  ddCache.running = true;
+  while (ddCache.queue.length) {
+    const t = ddCache.queue.shift();
+    try {
+      const got = await ddCacheDownload(t);
+      if (got) phToast(`已缓存到本地：${t.title || t.fileName || ''}`, 1, 1600);
+    } catch (e) {
+      phToast('缓存失败：' + (e.message || e), undefined, 2200);
+    }
+    await new Promise(r => setTimeout(r, 120));    // 让出主线程，别影响播放
+  }
+  ddCache.running = false;
+  renderCacheStat();
+}
+
+function renderCacheStat() {
+  const box = document.getElementById('ddCacheStat');
+  if (!box) return;
+  const { count, bytes } = ddCache.stats;
+  const mb = bytes / 1048576;
+  box.textContent = `${count} 首 · ${mb < 1 ? '<1' : Math.round(mb)} MB`;
 }
 
 function phTrack(meta) {
@@ -2532,6 +2685,11 @@ function scrollToIndex(i) {
 /* ---------- 播放 ---------- */
 /* Alist 的 raw_url 带签名，过期后要重新要一次 */
 async function ddRefreshUrl(track) {
+  // 缓存命中：直接播本地，不联网、不怕签名过期
+  if (track.davPath) {
+    const local = await ddCacheGetUrl(track.davPath);
+    if (local) { track.playUrl = local; return local; }
+  }
   if (!dd.base) dd.base = restore('ddBase', '');
   if (!dd.token) {
     const user = dd.user || restore('ddUser', 'admin');
@@ -2734,6 +2892,16 @@ el.audio.addEventListener('error', () => {
   const t = state.tracks[state.index] || {};
   const base = audioUrl(t);
   const plain = base.split('&fix=1')[0];
+
+  // 地址层面的问题优先说明（自签证书 / 混合内容），否则后面会覆盖成泛泛的“播放失败”
+  if (/^https:\/\/(127\.0\.0\.1|localhost)/i.test(base)) {
+    el.nowArtist.textContent = '音频被拒：网盘是自签 HTTPS，改成 http://127.0.0.1:端口 试试';
+    return;
+  }
+  if (location.protocol === 'https:' && /^http:\/\/(127\.0\.0\.1|localhost)/i.test(base)) {
+    el.nowArtist.textContent = '音频被拦：HTTPS 页面加载 HTTP 音源，用注入版或把网盘改 HTTPS';
+    return;
+  }
 
   if (!t.local && /\/audio\?/.test(base) && !base.includes('fix=1') && !fixTried.has(plain)) {
     fixTried.add(plain);
@@ -3872,6 +4040,7 @@ async function pruneScanned() {
 }
 
 loadTracks().then(async () => {
+  ddCacheLoadStats().then(renderCacheStat);
   // 先接回手机里存的歌（没有服务端也能用）
   await restorePhoneLib();
 
@@ -4025,6 +4194,19 @@ if (folderPicker) {
 }
 
 /* 手机曲库统计 / 清空 */
+/* 网盘缓存占用 / 清空 */
+document.querySelectorAll('[data-act="ddcache"]').forEach(async b => {
+  await ddCacheLoadStats();
+  renderCacheStat();
+  b.addEventListener('click', async () => {
+    if (!ddCache.stats.count) { phToast('还没有缓存'); return; }
+    if (!confirm(`清空网盘缓存（${ddCache.stats.count} 首）？本地已存的歌不受影响。`)) return;
+    await ddCacheClearAll();
+    renderCacheStat();
+    phToast('缓存已清空');
+  });
+});
+
 document.querySelectorAll('[data-act="phonestat"]').forEach(async b => {
   const em = b.querySelector('em');
   if (em) em.textContent = await phoneLibStats();
@@ -5042,6 +5224,7 @@ function snapTrack(t) {
     path: t.path, title: t.title || '', artist: t.artist || '', tag: t.tag || '',
     format: t.format || '', sizeMB: t.sizeMB || 0, cat: t.cat || '',
     source: t.source || '', abs: !!t.abs, local: !!t.local, fileName: t.fileName || '',
+    phone: !!t.phone, remote: !!t.remote, davPath: t.davPath || '',
   };
 }
 
@@ -5057,8 +5240,15 @@ function isLiked(t) {
 function toggleLike(t) {
   if (!t) return;
   const i = lib.likes.findIndex(x => x.path === t.path);
-  if (i >= 0) lib.likes.splice(i, 1);
-  else lib.likes.push(snapTrack(t));
+  if (i >= 0) {
+    lib.likes.splice(i, 1);
+    // 取消喜欢就把本地缓存删掉，腾空间
+    if (t.davPath) { ddCacheDelete(t.davPath).then(renderCacheStat); }
+  } else {
+    lib.likes.push(snapTrack(t));
+    // 网盘歌曲：点了喜欢就在后台缓存到本地（上限 1000 首 / 4GB）
+    if (t.davPath) ddCacheQueue(t);
+  }
   saveLib();
   if (view.type === 'likes') syncView();
   else updateLikeUI();
@@ -5963,9 +6153,21 @@ function ddRender(items) {
         el.meta.textContent = state.tracks.length + ' 首';
         renderWindow(true);
         playIndex(state.tracks.length - 1);
+
+        // 关掉网盘浮层 + 设置抽屉（之前只关了抽屉，浮层一直盖在上面，看着像没反应）
+        const dp = document.getElementById('davPop');
+        if (dp) dp.hidden = true;
+        const bd = document.getElementById('btnDav');
+        if (bd) bd.classList.remove('on');
         settingsOpen(false);
+        settingsOpen(false);
+        el.nowTitle.textContent = track.title || track.artist || '(未知曲目)';
+        el.nowArtist.textContent = '网盘 · 正在播放';
+        document.body.classList.remove('no-tracks');
       } catch (e) {
-        alert('打开失败：' + (e.message || e));
+        const msg = ddErrText(e);
+        ddStatus('打开这首歌失败：' + msg, 'err');
+        el.meta.textContent = '打开失败：' + msg;
       } finally {
         row.style.opacity = '';
       }

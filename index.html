@@ -7,9 +7,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>黑白音乐</title>
-<link rel="manifest" href="manifest.webmanifest?v=202611282257">
+<link rel="manifest" href="manifest.webmanifest?v=202611290843">
 <link rel="apple-touch-icon" href="assets/icon-180.png">
-<link rel="stylesheet" href="assets/style.css?v=202611282257">
+<link rel="stylesheet" href="assets/style.css?v=202611290843">
 </head>
 <body>
 <header class="topbar">
@@ -157,10 +157,10 @@
           <span>批量抓取歌词</span><em id="lyricsMissing">统计中…</em>
         </button>
         <button class="set-row" data-act="local">
-          <span>选手机里的歌</span><em>存进手机，重开还在</em>
+          <span>选手机里的歌</span><em>可一次多选，最稳</em>
         </button>
         <button class="set-row" data-act="phonefolder">
-          <span>导入整个文件夹</span><em>音频 + 同名 .lrc 一起</em>
+          <span>导入整个文件夹</span><em>选音乐所在那层，别选整个手机</em>
         </button>
         <button class="set-row" data-act="phonestat">
           <span>手机曲库</span><em>统计中…</em>
@@ -173,6 +173,9 @@
         </button>
         <button class="set-row" data-act="dav" id="setRowDav">
           <span>网盘</span><em>百度网盘 / 阿里云盘（手机）</em>
+        </button>
+        <button class="set-row" data-act="ddcache">
+          <span>网盘缓存</span><em id="ddCacheStat">0 首 · 0 MB</em>
         </button>
       </div>
 
@@ -422,7 +425,7 @@
 <audio id="audio" preload="metadata" crossorigin="anonymous"></audio>
 <input id="filePicker" type="file" accept="audio/*,.mp3,.wav,.flac,.m4a,.ape,.ogg" multiple hidden>
   <input id="folderPicker" type="file" webkitdirectory directory multiple hidden>
-<script src="assets/fx-core.js?v=202611282257"></script>
-<script src="assets/app.js?v=202611282257"></script>
+<script src="assets/fx-core.js?v=202611290843"></script>
+<script src="assets/app.js?v=202611290843"></script>
 </body>
 </html>
