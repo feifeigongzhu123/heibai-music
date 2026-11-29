@@ -792,6 +792,7 @@ async function playIndex(i, { autoplay = true } = {}) {
   state.index = i;
   const t = state.tracks[i];
   if (t.phone) await phEnsureUrl(t.fileName);
+  bumpPlay(t);
   if (!t.davPath && /^dd:/.test(t.path || '')) t.davPath = t.path.slice(3);
   if (t.davPath) {
     try {
@@ -3181,6 +3182,7 @@ function voiceShow(text, hint) {
 }
 
 function voiceHide() {
+  voiceMeterStop();
   if (el.voiceBar) el.voiceBar.hidden = true;
 }
 
@@ -3243,6 +3245,97 @@ function voiceFind(query) {
   return cands;
 }
 
+/* 语音说歌手名：把这位歌手的所有歌列出来，可多选，一次性播或存成歌单 */
+function voiceArtistHits(q) {
+  const nq = voiceNorm(q);
+  if (!nq || nq.length < 2) return [];
+  const out = [];
+  state.tracks.forEach((t, i) => {
+    const na = voiceNorm(t.artist);
+    if (!na) return;
+    if (na === nq || na.includes(nq) || (nq.includes(na) && na.length >= 2)) out.push({ i, track: t });
+  });
+  return out;
+}
+
+function voiceShowArtistList(name, hits, query) {
+  document.querySelectorAll('.voice-cands, .va-list, .va-acts').forEach(n => n.remove());
+  voiceShow('歌手「' + name + '」共 ' + hits.length + ' 首，选好点播放：',
+    query ? '识别为「' + query + '」' : '');
+
+  const list = document.createElement('div');
+  list.className = 'va-list';
+  hits.forEach((h) => {
+    const row = document.createElement('label');
+    row.className = 'va-row';
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = true;
+    cb.dataset.i = String(h.i);
+    const txt = document.createElement('span');
+    txt.textContent = h.track.title || '(未知)';
+    const sub = document.createElement('small');
+    sub.textContent = h.track.format || '';
+    row.append(cb, txt, sub);
+    list.appendChild(row);
+  });
+
+  const acts = document.createElement('div');
+  acts.className = 'va-acts';
+
+  const pickAll = document.createElement('button');
+  pickAll.className = 'text-btn';
+  pickAll.textContent = '全选';
+  pickAll.addEventListener('click', () => {
+    list.querySelectorAll('input').forEach(x => { x.checked = true; });
+  });
+
+  const playOne = document.createElement('button');
+  playOne.className = 'text-btn';
+  playOne.textContent = '只播第一首';
+  playOne.addEventListener('click', () => {
+    playIndex(hits[0].i);
+    voiceShow('正在播放：' + hits[0].track.title, VOICE_HINT);
+    document.querySelectorAll('.va-list, .va-acts').forEach(n => n.remove());
+  });
+
+  const playSel = document.createElement('button');
+  playSel.className = 'text-btn on';
+  playSel.textContent = '播放选中';
+  playSel.addEventListener('click', () => {
+    const idxs = [...list.querySelectorAll('input:checked')].map(x => Number(x.dataset.i));
+    if (!idxs.length) { voiceShow('一个都没选', VOICE_HINT); return; }
+    const tracks = idxs.map(i => state.tracks[i]).filter(Boolean);
+    const plName = '语音：' + name + '（' + tracks.length + '）';
+    let pl = lib.playlists.find(x => x.name === plName);
+    if (!pl) { pl = { id: 'pl' + Date.now().toString(36), name: plName, items: [] }; lib.playlists.push(pl); }
+    pl.items = tracks.map(snapTrack);
+    saveLib();
+    renderLibUI();
+    document.querySelectorAll('.va-list, .va-acts').forEach(n => n.remove());
+    setView('pl', pl.id);
+    playIndex(0);
+    voiceShow('开始播放 ' + tracks.length + ' 首（' + name + '）', '说「下一首」继续');
+  });
+
+  const saveBtn = document.createElement('button');
+  saveBtn.className = 'text-btn';
+  saveBtn.textContent = '存成歌单';
+  saveBtn.addEventListener('click', () => {
+    const idxs = [...list.querySelectorAll('input:checked')].map(x => Number(x.dataset.i));
+    if (!idxs.length) { voiceShow('一个都没选', VOICE_HINT); return; }
+    const tracks = idxs.map(i => state.tracks[i]).filter(Boolean);
+    const pl = { id: 'pl' + Date.now().toString(36), name: name.slice(0, 20), items: tracks.map(snapTrack) };
+    lib.playlists.push(pl);
+    saveLib();
+    renderLibUI();
+    voiceShow('已存成歌单「' + pl.name + '」（' + tracks.length + ' 首）', '设置 → 我的歌单里可以找到');
+  });
+
+  acts.append(playSel, playOne, pickAll, saveBtn);
+  el.voiceBar.append(list, acts);
+}
+
 function voiceShowCands(cands, query) {
   voiceShow('没听清是哪个，选一个：', query ? '识别为「' + query + '」' : VOICE_HINT);
 
@@ -3295,6 +3388,14 @@ function voiceExecute(raw) {
       break;
     }
     case 'search': {
+      // 先说歌手名：列出他所有的歌，可多选
+      const hits = voiceArtistHits(cmd.value);
+      const titleHit = state.tracks.some(t => voiceNorm(t.title) === voiceNorm(cmd.value));
+      if (hits.length >= 3 && !titleHit) {
+        const name = hits[0].track.artist || cmd.value;
+        voiceShowArtistList(name, hits, cmd.value);
+        break;
+      }
       const cands = voiceFind(cmd.value);
       if (!cands.length) {
         voiceShow('没找到「' + cmd.value + '」', '换个歌名或歌手名再试');
@@ -3399,6 +3500,76 @@ function voiceHandleTranscript(text, isFinal) {
   }
 }
 
+/* ---------- 麦克风电平 ----------
+   识别一直“在听”却收不到字，最常见是两件事：
+   a) 麦克风压根没进来（没权限 / 被占用）→ 电平条不动
+   b) 麦克风有声音，但识别服务没响应（多半是网络到不了识别服务器）→ 电平在动、没文字
+   有了电平条就能一眼分清。 */
+const voiceMeter = { stream: null, ctx: null, an: null, raf: null, peak: 0, startedAt: 0, gotSound: false };
+
+async function voiceMeterStart() {
+  voiceMeterStop();
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    });
+    voiceMeter.stream = stream;
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    const ctx = new Ctx();
+    voiceMeter.ctx = ctx;
+    const src = ctx.createMediaStreamSource(stream);
+    const an = ctx.createAnalyser();
+    an.fftSize = 1024;
+    src.connect(an);
+    voiceMeter.an = an;
+    voiceMeter.startedAt = Date.now();
+    voiceMeter.gotSound = false;
+
+    const buf = new Float32Array(an.fftSize);
+    const bar = document.getElementById('voiceLevel');
+    const tick = () => {
+      voiceMeter.raf = requestAnimationFrame(tick);
+      an.getFloatTimeDomainData(buf);
+      let sum = 0;
+      for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+      const rms = Math.sqrt(sum / buf.length);
+      voiceMeter.peak = Math.max(voiceMeter.peak, rms);
+      if (rms > 0.02) voiceMeter.gotSound = true;
+      if (bar) bar.style.width = Math.min(100, Math.round(rms * 700)) + '%';
+    };
+    tick();
+  } catch (e) {
+    voiceShow('麦克风打不开', '检查权限：设置里允许这个网站使用麦克风');
+  }
+}
+
+function voiceMeterStop() {
+  if (voiceMeter.raf) { cancelAnimationFrame(voiceMeter.raf); voiceMeter.raf = null; }
+  if (voiceMeter.stream) {
+    voiceMeter.stream.getTracks().forEach(t => t.stop());
+    voiceMeter.stream = null;
+  }
+  if (voiceMeter.ctx) { try { voiceMeter.ctx.close(); } catch (e) {} voiceMeter.ctx = null; }
+  voiceMeter.an = null;
+  const bar = document.getElementById('voiceLevel');
+  if (bar) bar.style.width = '0%';
+}
+
+/* 5 秒后自检：电平不动 / 有声音但没识别结果，分别提示 */
+setInterval(() => {
+  if (!voiceState.listening && !voiceMeter.stream) return;
+  const passed = Date.now() - voiceMeter.startedAt > 5000;
+  if (!passed) return;
+  const tip = document.getElementById('voiceHint');
+  if (!tip) return;
+
+  if (!voiceMeter.gotSound) {
+    tip.textContent = '没有检测到麦克风声音：检查是否允许麦克风、或被别的应用占用';
+  } else if (!voiceShow._gotResult) {
+    tip.textContent = '麦克风有声音，但语音识别没返回结果（识别服务连不上时常见）——可直接在下面输入框打字';
+  }
+}, 2500);
+
 function voiceBuildRec(continuous) {
   const rec = new SpeechRec();
   rec.lang = 'zh-CN';
@@ -3408,6 +3579,8 @@ function voiceBuildRec(continuous) {
 
   rec.onstart = () => {
     voiceState.listening = true;
+    voiceShow._gotResult = false;
+    voiceMeterStart();
     if (el.btnVoice) {
       el.btnVoice.classList.add('on');
       el.btnVoice.classList.toggle('wake', voiceCfg.wake);
@@ -3427,6 +3600,7 @@ function voiceBuildRec(continuous) {
       if (r.isFinal) final += r[0].transcript;
       else interim += r[0].transcript;
     }
+    if (final || interim) voiceShow._gotResult = true;
     if (interim && el.voiceText) el.voiceText.textContent = '听到：' + interim;
     if (final && el.voiceText) el.voiceText.textContent = '听到：' + final;
     voiceHandleTranscript(final || interim, !!final);
@@ -3511,6 +3685,7 @@ async function startWake() {
 
 function stopWake() {
   voiceCfg.wake = false;
+  voiceMeterStop();
   voiceCfg.armed = false;
   save('voiceWake', false);
   wakeReset(true);
@@ -3710,6 +3885,80 @@ function syncView() {
   renderWindow(true);
   updateLikeUI();
 }
+
+/* ---------- 播放次数 & 热门歌单 ----------
+   热度 = 本地播放次数（权重最高）+ 喜欢 + 在列表里的靠前程度。
+   列表顺序本身来自原歌单（0001、0002… 通常就是热度序），所以第一次生成
+   也能得到一个合理的“前 200 首”，之后会越来越贴合你自己的口味。 */
+const plays = restore('plays', {}) || {};
+
+function bumpPlay(t) {
+  if (!t || !t.path) return;
+  plays[t.path] = (plays[t.path] || 0) + 1;
+  // 只保留最近的 5000 条，避免无限增长
+  const keys = Object.keys(plays);
+  if (keys.length > 5000) {
+    keys.sort((a, b) => plays[a] - plays[b]).slice(0, 1000).forEach(k => delete plays[k]);
+  }
+  save('plays', plays);
+}
+
+function hotScore(t, index, total) {
+  const p = plays[t.path] || 0;
+  const liked = isLiked(t) ? 1 : 0;
+  const order = total > 0 ? (1 - index / total) : 0;   // 越靠前越高（0~1）
+  return p * 20 + liked * 12 + order * 6;
+}
+
+function buildHotPlaylist(n = 200) {
+  if (!state.tracks.length) { phToast('曲库里还没有歌'); return null; }
+  const total = state.tracks.length;
+  const ranked = state.tracks
+    .map((t, i) => ({ t, i, s: hotScore(t, i, total) }))
+    .sort((a, b) => b.s - a.s)
+    .slice(0, Math.min(n, total));
+
+  const name = '热门' + ranked.length;
+  let pl = lib.playlists.find(x => x.name === name);
+  if (!pl) {
+    pl = { id: 'pl' + Date.now().toString(36), name, items: [] };
+    lib.playlists.push(pl);
+  }
+  pl.items = ranked.map(r => snapTrack(r.t));
+  saveLib();
+  renderLibUI();
+
+  const stat = document.getElementById('hotStat');
+  if (stat) stat.textContent = '已生成 ' + pl.items.length + ' 首';
+  phToast('已生成歌单「' + name + '」（' + pl.items.length + ' 首）', 1, 2400);
+  return pl;
+}
+
+/* 导出当前歌单为 m3u（可直接用「按歌单加载」再导回来） */
+function exportPlaylistM3u(pl) {
+  if (!pl) return;
+  const lines = ['#EXTM3U'];
+  pl.items.forEach(it => {
+    lines.push('#EXTINF:-1,' + [it.artist, it.title].filter(Boolean).join(' - '));
+    lines.push(it.davPath || it.path || '');
+  });
+  const blob = new Blob([lines.join('\n')], { type: 'audio/x-mpegurl' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = pl.name + '.m3u';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+
+document.querySelectorAll('[data-act="hot200"]').forEach(b => {
+  b.addEventListener('click', () => {
+    const pl = buildHotPlaylist(200);
+    if (pl) {
+      settingsOpen(false);
+      setView('pl', pl.id);
+    }
+  });
+});
 
 function setView(type, id) {
   view.type = type;

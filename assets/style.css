@@ -1388,3 +1388,44 @@ input, textarea, .settings input, .settings textarea, #diagText {
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
 }
+
+/* 麦克风电平条：能直观看出有没有收到声音 */
+.voice-level {
+  height: 4px;
+  margin-top: 8px;
+  border-radius: 3px;
+  background: #22222a;
+  overflow: hidden;
+}
+.voice-level i {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #4ade80, #a3e635);
+  transition: width .08s linear;
+}
+
+/* 语音歌手清单（可多选） */
+.va-list {
+  max-height: 34vh;
+  overflow-y: auto;
+  margin-top: 8px;
+  border: 1px solid #24242a;
+  border-radius: 10px;
+  -webkit-overflow-scrolling: touch;
+}
+.va-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 11px;
+  font-size: 13px;
+  color: var(--text);
+  border-bottom: 1px solid #1a1a20;
+}
+.va-row:last-child { border-bottom: 0; }
+.va-row input { accent-color: #fff; }
+.va-row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.va-row small { color: var(--dim2); font-size: 11px; }
+.va-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }

@@ -7,9 +7,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>黑白音乐</title>
-<link rel="manifest" href="manifest.webmanifest?v=20261129223658">
+<link rel="manifest" href="manifest.webmanifest?v=20261129224422">
 <link rel="apple-touch-icon" href="assets/icon-180.png">
-<link rel="stylesheet" href="assets/style.css?v=20261129223658">
+<link rel="stylesheet" href="assets/style.css?v=20261129224422">
 </head>
 <body>
 <header class="topbar">
@@ -174,6 +174,9 @@
         </button>
         <button class="set-row" data-act="plload">
           <span>按歌单加载</span><em>m3u / txt / csv</em>
+        </button>
+        <button class="set-row" data-act="hot200">
+          <span>生成热门歌单</span><em id="hotStat">按热度取前 200 首</em>
         </button>
         <button class="set-row" data-act="amb">
           <span>背景音</span><em id="ambStat">关闭</em>
@@ -483,6 +486,7 @@
       <span id="voiceText">在听…</span>
       <button id="voiceClose" class="voice-x" title="关闭">✕</button>
     </div>
+    <div class="voice-level" title="麦克风电平"><i id="voiceLevel"></i></div>
     <div class="voice-hint" id="voiceHint">可以说：播放晴天 / 下一首 / 大声一点 / 随机播放</div>
     <label class="wake-row">
       <input type="checkbox" id="voiceWake">
@@ -496,7 +500,7 @@
 <audio id="audio" preload="metadata" crossorigin="anonymous"></audio>
 <input id="filePicker" type="file" accept="audio/*,.mp3,.wav,.flac,.m4a,.ape,.ogg" multiple hidden>
   <input id="folderPicker" type="file" webkitdirectory directory multiple hidden>
-<script src="assets/fx-core.js?v=20261129223658"></script>
-<script src="assets/app.js?v=20261129223658"></script>
+<script src="assets/fx-core.js?v=20261129224422"></script>
+<script src="assets/app.js?v=20261129224422"></script>
 </body>
 </html>
