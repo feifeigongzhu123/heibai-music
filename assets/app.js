@@ -1434,6 +1434,30 @@ function showLyricsHint(html, withFetch) {
 const ddCacheLrc = new Map();
 
 /* 从网盘同一目录取同名 .lrc */
+/* 歌词文件编码很乱：有 UTF-8、有 GBK/GB18030，还有带 BOM 的。
+   之前一律按 UTF-8 读，GBK 的就变乱码。这里按字节取回再猜编码。 */
+function decodeLrcBytes(buf) {
+  const bytes = new Uint8Array(buf);
+  // 去掉 UTF-8 BOM 和 UTF-16 BOM
+  if (bytes.length > 2 && bytes[0] === 0xEF && bytes[1] === 0xBB && bytes[2] === 0xBF) {
+    return new TextDecoder('utf-8').decode(bytes.subarray(3));
+  }
+  if (bytes.length > 1 && bytes[0] === 0xFF && bytes[1] === 0xFE) {
+    return new TextDecoder('utf-16le').decode(bytes.subarray(2));
+  }
+  if (bytes.length > 1 && bytes[0] === 0xFE && bytes[1] === 0xFF) {
+    return new TextDecoder('utf-16be').decode(bytes.subarray(2));
+  }
+  // 先严格按 UTF-8 解；失败说明不是 UTF-8（多半是 GBK）
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch (e) {
+    try { return new TextDecoder('gb18030').decode(bytes); } catch (e2) {}
+    try { return new TextDecoder('gbk').decode(bytes); } catch (e3) {}
+    return new TextDecoder('utf-8').decode(bytes);
+  }
+}
+
 async function ddSidecarLrc(davPath) {
   const lrcPath = davPath.replace(/\.[^./]+$/, '.lrc');
   const basic = ddBasicAuth();
@@ -1442,7 +1466,7 @@ async function ddSidecarLrc(davPath) {
   if (basic) {
     try {
       const r = await ddFetch(ddDavUrl(lrcPath), { method: 'GET', headers: { Authorization: basic } }, 20000);
-      if (r.ok) return await r.text();
+      if (r.ok) return decodeLrcBytes(await r.arrayBuffer());
     } catch (e) {}
   }
 
@@ -1451,7 +1475,7 @@ async function ddSidecarLrc(davPath) {
   if (!url) return '';
   const r = await ddFetch(url, { method: 'GET' }, 20000);
   if (!r.ok) return '';
-  return await r.text();
+  return decodeLrcBytes(await r.arrayBuffer());
 }
 
 async function loadLyricsFor(track) {
@@ -1664,7 +1688,7 @@ function syncLyrics(time) {
          → 干/湿混响 → 立体声扩展 → 3D → 压缩 → 输出
    预设数据与节点搭建在 fx-core.js（验收页 test.html 用的是同一份）。
    ============================================================ */
-const FX_VERSION = 2;
+const FX_VERSION = 3;
 const FX_DEFAULT = { on: true, preset: 'flat', custom: false, locked: true, ...stripLabel(FX_PRESETS.flat) };
 
 function stripLabel(p) {
@@ -3289,6 +3313,18 @@ function voiceHandleTranscript(text, isFinal) {
   if (voiceCfg.armed && isFinal) {
     wakeReset(true);
     voiceOnce(t);
+    return;
+  }
+
+  /* 没喊唤醒词、但整句就是个明确指令（"下一首""播放晴天"）也执行，
+     否则常驻模式下用户会觉得"一直在听却什么都不做"。 */
+  if (isFinal) {
+    let cmd = null;
+    try { cmd = parseVoiceCommand(t); } catch (e) {}
+    if (cmd) {
+      wakeReset(true);
+      voiceOnce(t);
+    }
   }
 }
 
@@ -3320,7 +3356,8 @@ function voiceBuildRec(continuous) {
       if (r.isFinal) final += r[0].transcript;
       else interim += r[0].transcript;
     }
-    if (interim && el.voiceText) el.voiceText.textContent = interim;
+    if (interim && el.voiceText) el.voiceText.textContent = '听到：' + interim;
+    if (final && el.voiceText) el.voiceText.textContent = '听到：' + final;
     voiceHandleTranscript(final || interim, !!final);
   };
 

@@ -13,29 +13,29 @@ const FX_BANDS = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
 const FX_PRESETS = {
   flat:      { label: '原声',     eq: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
                bass: 0,    treble: 0,    drive: 0,    reverb: 0,    room: 0.5, widen: 0,    comp: null,      hp: 20, preamp: 0 },
-  d3:        { label: '3D丽音',   eq: [0.6, 1.2, 0.8, 0.3, 0.4, 1, 1.8, 2.8, 1.6, 0.2],
-               bass: 1.7,  treble: 2,    drive: 0.08, reverb: 0.1,  room: 0.7, widen: 0.45, comp: null,      hp: 30, preamp: -0.8 },
-  superbass: { label: '超重低音', eq: [2.8, 3, 4, 4.8, 3, 2, 1.2, 0.9, 0.8, 0.7],
-               bass: 8.8, treble: -0.6, drive: 0.12, reverb: 0.02, room: 0.4, widen: 0.12, comp: [-18, 4],   hp: 30, preamp: -10.6 },
-  vocal:     { label: '纯净人声', eq: [-2, -0.1, -0.6, -1, 0.8, 3, 4.4, 5.7, 2.5, -0.5],
-               bass: -7.9, treble: 1,    drive: 0,    reverb: 0.03, room: 0.4, widen: 0,    comp: [-22, 3],   hp: 85, preamp: -7.1 },
+  d3:        { label: '3D丽音',   eq: [0.4, 1.0, 0.2, -0.2, 0.4, 1.6, 3.0, 4.0, 2.6, 1.0],
+               bass: 1.7,  treble: 3.0,    drive: 0.08, reverb: 0.1,  room: 0.7, widen: 0.45, comp: null,      hp: 30, preamp: -0.8 },
+  superbass: { label: '超重低音', eq: [2.8, 2.6, 2.4, 2.6, 1.6, 1.6, 2.0, 2.4, 1.8, 1.0],
+               bass: 7.6, treble: 1.2, drive: 0.12, reverb: 0.02, room: 0.4, widen: 0.12, comp: [-18, 4],   hp: 30, preamp: -10.6 },
+  vocal:     { label: '纯净人声', eq: [-2, -0.4, -1.6, -1.6, 1.2, 3.4, 5.4, 6.6, 3.2, 0.2],
+               bass: -7.9, treble: 2.0,    drive: 0,    reverb: 0.03, room: 0.4, widen: 0,    comp: [-22, 3],   hp: 85, preamp: -7.1 },
   surround:  { label: '全景环绕', eq: [1.6, 0.6, -2.5, -1.8, -1.2, -0.9, -0.2, 0.3, 0.3, 0.3],
-               bass: 1.3,  treble: 0.6,  drive: 0.05, reverb: 0.28, room: 1.6, widen: 0.9,  comp: null,      hp: 30, preamp: 1.8 },
-  tube:      { label: '电子管',   eq: [1.2, 1.2, 1.5, 1, 0.4, 0, 0.1, 0.1, -1, -2],
-               bass: 2.7,  treble: -1.4, drive: 0.45, reverb: 0.06, room: 0.6, widen: 0.15, comp: [-20, 3],   hp: 25, preamp: -15 },
+               bass: 1.3,  treble: 1.6,  drive: 0.05, reverb: 0.28, room: 1.6, widen: 0.9,  comp: null,      hp: 30, preamp: 1.8 },
+  tube:      { label: '电子管',   eq: [1.2, 1.0, 0.8, 0.4, 0.4, 0.6, 1.0, 1.2, 0.2, -0.8],
+               bass: 2.4,  treble: 0.4, drive: 0.45, reverb: 0.06, room: 0.6, widen: 0.15, comp: [-20, 3],   hp: 25, preamp: -15 },
   vinyl:     { label: '黑胶',     eq: [-1, -0.5, 0.5, 0, -0.6, -1, -1.8, -2.6, -2.2, -1.9],
                bass: -0.2, treble: -5.6, drive: 0.3,  reverb: 0.07, room: 0.5, widen: 0.1,  comp: null,      hp: 45, preamp: -6 },
-  night:     { label: '夜听',     eq: [1.5, 1.5, 0.6, 0.3, 0, 0, -0.3, -0.6, -0.8, -1],
-               bass: 1.9,  treble: -0.7, drive: 0,    reverb: 0.05, room: 0.5, widen: 0,    comp: [-30, 6],   hp: 30, preamp: -12.5 },
+  night:     { label: '夜听',     eq: [1.4, 1.2, 0.2, 0, 0.2, 0.6, 0.8, 0.6, 0, -0.6],
+               bass: 1.7,  treble: 0.6, drive: 0,    reverb: 0.05, room: 0.5, widen: 0,    comp: [-30, 6],   hp: 30, preamp: -12.5 },
 
-  classical: { label: '古典',     eq: [0.4, 0.6, 0.6, 0.5, 0.5, 0.6, 0.5, 0.4, 0.2, 0],
-               bass: 0.5,  treble: 0.3,  drive: 0,    reverb: 0.14, room: 1.2, widen: 0.35, comp: null,      hp: 25, preamp: -1 },
-  jazz:      { label: '爵士',     eq: [1, 1.4, 1.2, 0.6, 0, 0.4, 1, 1.2, 0.8, 0.3],
-               bass: 1.2,  treble: 0.8,  drive: 0.06, reverb: 0.09, room: 0.7, widen: 0.25, comp: null,      hp: 30, preamp: -2 },
+  classical: { label: '古典',     eq: [0.4, 0.5, 0.2, 0.2, 0.5, 1.0, 1.4, 1.2, 0.6, 0.2],
+               bass: 0.5,  treble: 1.0,  drive: 0,    reverb: 0.14, room: 1.2, widen: 0.35, comp: null,      hp: 25, preamp: -1 },
+  jazz:      { label: '爵士',     eq: [1, 1.2, 0.6, 0.2, 0, 0.8, 1.8, 2.0, 1.2, 0.6],
+               bass: 1.2,  treble: 1.6,  drive: 0.06, reverb: 0.09, room: 0.7, widen: 0.25, comp: null,      hp: 30, preamp: -2 },
   electronic:{ label: '电子',     eq: [4, 3.4, 2, 0.2, -0.8, 0, 1, 2, 2, 1.4],
                bass: 4.5,  treble: 1.5,  drive: 0.1,  reverb: 0.06, room: 0.6, widen: 0.4,  comp: [-20, 3],   hp: 28, preamp: -4 },
-  nearfield: { label: '近场监听', eq: [-2, -1, 0, 0.8, 1.2, 1.8, 2.6, 2, 0.6, -1],
-               bass: -1.5, treble: 0.4,  drive: 0,    reverb: 0,    room: 0.4, widen: 0,    comp: null,      hp: 35, preamp: 0 },
+  nearfield: { label: '近场监听', eq: [-2, -1.4, -0.6, 0.4, 1.4, 2.2, 3.2, 2.6, 1.2, -0.4],
+               bass: -1.5, treble: 1.2,  drive: 0,    reverb: 0,    room: 0.4, widen: 0,    comp: null,      hp: 35, preamp: 0 },
 };
 
 
@@ -55,7 +55,7 @@ const FX_TARGETS = {
 const FX_TEST_BANDS = [60, 120, 250, 500, 1000, 2000, 4000, 8000, 16000];
 
 /* 整体补偿：预设的 preamp 为了对齐频响会压低音量，这里统一提回来 */
-const FX_MAKEUP = Math.pow(10, 3.5 / 20);    // +3.5 dB（整体提响度）
+const FX_MAKEUP = Math.pow(10, 5.0 / 20);    // +5 dB（整体提响度，蓝牙偏小时更明显）
 
 function fxMasterGain() { return FX_MAKEUP; }   // 供验收页参考
 

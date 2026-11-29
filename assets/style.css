@@ -1340,3 +1340,19 @@ input, textarea, .settings input, .settings textarea, #diagText {
   -webkit-touch-callout: none;
   touch-action: manipulation;
 }
+
+/* 所有可滚动区域：flex 子项必须 min-height:0，否则会被内容撑开、手指滑不动 */
+.settings-body,
+.lyrics-body,
+.dav-list,
+.import-list,
+.out-list,
+.fx-pop:not([hidden]),
+.dav-pop:not([hidden]),
+.loop-panel .body {
+  min-height: 0;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+.settings-body { flex: 1 1 auto; }
+.lyrics-body { flex: 1 1 auto; }
