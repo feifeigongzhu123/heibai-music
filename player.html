@@ -2496,7 +2496,9 @@ function phToast(text, progress, hold) {
 
 function audioUrl(track) {
   if (track.phone) return phLib.urls.get(track.fileName) || '';   // 存在手机里的歌
-  if (track.remote) return track.playUrl || '';                  // 网盘：每次播放前重新签的直链
+  if (track.remote || /^dd:/.test(track.path || '')) {
+    return track.playUrl || '';                                 // 网盘：每次播放前重新签的直链
+  }
   if (track.local) return track.path;                       // 临时 blob（未入库）
   if (track.abs) return '/audio?abs=' + encodeURIComponent(track.path);
   if (/^\/api\//.test(track.path)) return track.path;       // 网盘代理：/api/dav/audio?...
@@ -2806,6 +2808,7 @@ async function playIndex(i, { autoplay = true } = {}) {
   state.index = i;
   const t = state.tracks[i];
   if (t.phone) await phEnsureUrl(t.fileName);
+  if (!t.davPath && /^dd:/.test(t.path || '')) t.davPath = t.path.slice(3);
   if (t.davPath) {
     try {
       await ddRefreshUrl(t);
@@ -3418,6 +3421,7 @@ async function loadLyricsFor(track) {
   // 不论歌词页开没开都要加载：悬浮 KTV 条也要用
   showLyricsHint('正在读取歌词…');
 
+  if (!track.davPath && /^dd:/.test(path || '')) track.davPath = path.slice(3);
   // 网盘曲目：同目录里如果有同名 .lrc，直接从 Alist 读（纯静态部署也有歌词）
   if (track.davPath && !ddCacheLrc.has(track.davPath)) {
     showLyricsHint('正在读取歌词…');
@@ -3431,9 +3435,15 @@ async function loadLyricsFor(track) {
     }
     ddCacheLrc.set(track.davPath, '');
   }
-  if (track.davPath && ddCacheLrc.get(track.davPath)) {
-    lyricState.loaded = true;
-    renderLyrics(parseLrc(ddCacheLrc.get(track.davPath)));
+  if (track.davPath) {
+    const cached = ddCacheLrc.get(track.davPath);
+    if (cached) {
+      lyricState.loaded = true;
+      renderLyrics(parseLrc(cached));
+    } else {
+      lyricState.loaded = true;
+      showLyricsHint('这首歌没有歌词文件（同目录放一个同名 .lrc 就会自动读）');
+    }
     return;
   }
 
