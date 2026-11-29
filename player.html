@@ -2826,12 +2826,28 @@ function renderWindow(force) {
   markActive();
 }
 
+/* 只更新“上一个活动行”和“当前活动行”。
+   之前是遍历全部行节点，全量渲染 2000+ 首时每帧要摸 2000 个节点，
+   滚动就会明显卡顿（甚至像滑不动）。 */
 function markActive() {
-  el.rows.querySelectorAll('.row').forEach(row => {
-    const i = Number(row.dataset.i);
-    row.classList.toggle('active', i === state.index);
-    row.classList.toggle('playing', i === state.index && !el.audio.paused);
-  });
+  const idx = state.index;
+  const prev = state.activeRowEl;
+
+  if (prev && Number(prev.dataset.i) === idx) {
+    prev.classList.add('active');
+    prev.classList.toggle('playing', !el.audio.paused);
+    return;
+  }
+  if (prev) prev.classList.remove('active', 'playing');
+
+  const next = idx >= 0
+    ? el.rows.querySelector('.row[data-i="' + idx + '"]')
+    : null;
+  if (next) {
+    next.classList.add('active');
+    next.classList.toggle('playing', !el.audio.paused);
+  }
+  state.activeRowEl = next;
 }
 
 function scrollToIndex(i) {
