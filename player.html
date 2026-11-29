@@ -2787,11 +2787,31 @@ function makeRow(i) {
   return row;
 }
 
+/* 3000 首以内直接全部渲染，用浏览器原生滚动：
+   虚拟滚动虽然省内存，但对“滚动事件不派发 / 手指滑不动”这类内核问题很敏感，
+   在这个量级上全量渲染的代价（2483 个 div）完全可接受，也更稳。 */
+const FULL_RENDER_LIMIT = 3000;
+
 function renderWindow(force) {
+  const total = state.tracks.length;
+
+  if (total <= FULL_RENDER_LIMIT) {
+    if (!force && state.renderedAll === total) { markActive(); return; }
+    state.renderedAll = total;
+    state.renderedFrom = 0;
+    state.renderedTo = total;
+    const frag = document.createDocumentFragment();
+    for (let i = 0; i < total; i++) frag.appendChild(makeRow(i));
+    el.rows.replaceChildren(frag);
+    markActive();
+    return;
+  }
+
+  state.renderedAll = -1;
   const top = el.viewport.scrollTop;
   const height = el.viewport.clientHeight;
   const start = Math.max(0, Math.floor(top / ROW_H) - 6);
-  const end = Math.min(state.tracks.length, Math.ceil((top + height) / ROW_H) + 6);
+  const end = Math.min(total, Math.ceil((top + height) / ROW_H) + 6);
 
   if (!force && start === state.renderedFrom && end === state.renderedTo) {
     markActive();
