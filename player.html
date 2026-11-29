@@ -6281,9 +6281,11 @@ async function ddEnableProxy() {
   }
   const d = list.data;
   const items = Array.isArray(d) ? d : ((d && d.content) || []);
-  const targets = items.filter(st => !st.web_proxy && st.driver !== 'Local');
+  const targets = items.filter(st => !st.web_proxy);
   if (!targets.length) {
-    ddStatus('所有存储都已经开启转发了；如果还播不了，多半是别的原因', 'err');
+    ddStatus(items.length
+      ? '所有存储都已经开启转发了；如果还播不了，多半是别的原因'
+      : '这个账号下没有任何存储（先在 Alist 里添加网盘）', 'err');
     return;
   }
 
