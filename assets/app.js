@@ -420,6 +420,88 @@ function audioUrl(track) {
   return '/audio?p=' + encodeURIComponent(track.path);
 }
 
+/* ---------- 手机端诊断（把错误留在本地，方便一眼看出问题） ----------
+   只记录：JS 异常、未处理的 Promise、失败的请求（>=400 或网络错误）。
+   不记录任何账号密码。 */
+const diag = { errors: [], fetches: [] };
+
+function diagPush(list, item) {
+  list.push(item);
+  if (list.length > 60) list.shift();
+}
+
+window.addEventListener('error', (e) => {
+  diagPush(diag.errors, {
+    at: new Date().toLocaleTimeString(), kind: 'error',
+    msg: (e.message || '') + ' @' + (e.filename || '').split('/').pop() + ':' + e.lineno,
+  });
+});
+window.addEventListener('unhandledrejection', (e) => {
+  const r = e.reason;
+  diagPush(diag.errors, {
+    at: new Date().toLocaleTimeString(), kind: 'promise',
+    msg: (r && (r.message || r)) || 'unknown',
+  });
+});
+
+/* 包一层 fetch：失败或 4xx/5xx 时记一条（不改行为） */
+const rawFetch = window.fetch.bind(window);
+window.fetch = function (input, init) {
+  const url = typeof input === 'string' ? input : (input && input.url) || '';
+  const t0 = performance.now();
+  return rawFetch(input, init).then(res => {
+    if (!res.ok) {
+      diagPush(diag.fetches, {
+        at: new Date().toLocaleTimeString(), status: res.status,
+        ms: Math.round(performance.now() - t0), url: url.replace(/\?.*sign=[^&]*/, '?sign=***').slice(-90),
+      });
+    }
+    return res;
+  }).catch(err => {
+    diagPush(diag.fetches, {
+      at: new Date().toLocaleTimeString(), status: 'NET',
+      ms: Math.round(performance.now() - t0), url: url.slice(-90),
+      msg: (err && err.message) || String(err),
+    });
+    throw err;
+  });
+};
+
+function diagText() {
+  const build = document.querySelector('meta[name=hb-build]')?.content || 'multi-file';
+  const head = [
+    '黑白音乐诊断 ' + new Date().toLocaleString(),
+    '页面: ' + location.href.slice(0, 90),
+    '构建: ' + build + ' | UA: ' + navigator.userAgent.slice(0, 80),
+    '网盘: ' + (dd.base || '(未连接)') + (dd.token ? ' (已登录)' : ''),
+    '曲目: ' + state.tracks.length + ' | 手机存储: ' + phLib.list.length + ' | 缓存: ' + ddCache.stats.count,
+    '',
+  ];
+  const errs = diag.errors.length
+    ? diag.errors.map(e => '[错误] ' + e.at + ' ' + e.kind + ' ' + e.msg)
+    : ['[错误] 无'];
+  const fes = diag.fetches.length
+    ? diag.fetches.map(f => '[' + f.status + '] ' + f.at + ' ' + f.ms + 'ms ' + f.url + (f.msg ? ' — ' + f.msg : ''))
+    : ['[请求] 全部正常'];
+  return head.concat(errs, [''], fes).join('\n');
+}
+
+async function hardUpdate() {
+  try {
+    if (navigator.serviceWorker) {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(regs.map(r => r.unregister()));
+    }
+  } catch (e) {}
+  try {
+    if (window.caches) {
+      const keys = await caches.keys();
+      await Promise.all(keys.map(k => caches.delete(k)));
+    }
+  } catch (e) {}
+  location.reload();
+}
+
 function save(key, value) {
   try { localStorage.setItem('heibai.' + key, JSON.stringify(value)); } catch (e) {}
 }
@@ -2177,6 +2259,49 @@ if (folderPicker) {
 
 /* 手机曲库统计 / 清空 */
 /* 网盘缓存占用 / 清空 */
+/* 诊断面板：复制给开发者 / 清空 / 强制更新 */
+document.querySelectorAll('[data-act="diag"]').forEach(b => {
+  b.addEventListener('click', () => {
+    const pop = document.getElementById('diagPop');
+    if (!pop) return;
+    const box = document.getElementById('diagText');
+    if (box) box.value = diagText();
+    pop.hidden = false;
+    settingsOpen(false);
+  });
+});
+
+(() => {
+  const pop = document.getElementById('diagPop');
+  if (!pop) return;
+  const close = document.getElementById('diagClose');
+  if (close) close.addEventListener('click', () => { pop.hidden = true; });
+
+  const copy = document.getElementById('diagCopy');
+  if (copy) copy.addEventListener('click', async () => {
+    const box = document.getElementById('diagText');
+    const text = box ? box.value : diagText();
+    try {
+      await navigator.clipboard.writeText(text);
+      copy.textContent = '已复制';
+      setTimeout(() => { copy.textContent = '复制'; }, 1500);
+    } catch (e) {
+      box.focus(); box.select();
+      copy.textContent = '已选中，长按复制';
+    }
+  });
+
+  const clr = document.getElementById('diagClear');
+  if (clr) clr.addEventListener('click', () => {
+    diag.errors.length = 0; diag.fetches.length = 0;
+    const box = document.getElementById('diagText');
+    if (box) box.value = diagText();
+  });
+
+  const upd = document.getElementById('diagUpdate');
+  if (upd) upd.addEventListener('click', hardUpdate);
+})();
+
 document.querySelectorAll('[data-act="ddcache"]').forEach(async b => {
   await ddCacheLoadStats();
   renderCacheStat();

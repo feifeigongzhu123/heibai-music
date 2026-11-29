@@ -7,9 +7,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>黑白音乐</title>
-<link rel="manifest" href="manifest.webmanifest?v=202611290923">
+<link rel="manifest" href="manifest.webmanifest?v=202611290925">
 <link rel="apple-touch-icon" href="assets/icon-180.png">
-<link rel="stylesheet" href="assets/style.css?v=202611290923">
+<link rel="stylesheet" href="assets/style.css?v=202611290925">
 </head>
 <body>
 <header class="topbar">
@@ -177,6 +177,9 @@
         <button class="set-row" data-act="ddcache">
           <span>网盘缓存</span><em id="ddCacheStat">0 首 · 0 MB</em>
         </button>
+        <button class="set-row" data-act="diag">
+          <span>诊断信息</span><em>出错时复制给开发者</em>
+        </button>
       </div>
 
       <div class="set-group">
@@ -282,6 +285,23 @@
         <button id="davAddAll" class="text-btn" style="margin-left:auto">整个文件夹加入列表</button>
       </div>
       <div class="dav-list" id="davList"></div>
+    </div>
+  </div>
+
+  <div class="dav-pop" id="diagPop" hidden style="width:min(560px,calc(100vw - 24px))">
+    <div class="fx-head">
+      <span>诊断信息</span>
+      <button class="lyrics-close" id="diagClose" title="关闭">✕</button>
+    </div>
+    <textarea id="diagText" readonly
+      style="width:100%;height:44vh;margin-top:10px;padding:10px;border-radius:9px;
+             border:1px solid #2a2a33;background:#0f0f13;color:#c9c9d1;
+             font:11px/1.6 ui-monospace,Menlo,Consolas,monospace;white-space:pre;overflow:auto"></textarea>
+    <div class="fx-foot">
+      <button class="text-btn" id="diagCopy">复制</button>
+      <button class="text-btn" id="diagClear">清空记录</button>
+      <button class="text-btn" id="diagUpdate">强制更新</button>
+      <div class="fx-tip">「强制更新」会清掉离线缓存并重新加载，改版后看不到新功能时用它。</div>
     </div>
   </div>
 
@@ -426,7 +446,7 @@
 <audio id="audio" preload="metadata" crossorigin="anonymous"></audio>
 <input id="filePicker" type="file" accept="audio/*,.mp3,.wav,.flac,.m4a,.ape,.ogg" multiple hidden>
   <input id="folderPicker" type="file" webkitdirectory directory multiple hidden>
-<script src="assets/fx-core.js?v=202611290923"></script>
-<script src="assets/app.js?v=202611290923"></script>
+<script src="assets/fx-core.js?v=202611290925"></script>
+<script src="assets/app.js?v=202611290925"></script>
 </body>
 </html>
