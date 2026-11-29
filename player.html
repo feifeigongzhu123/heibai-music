@@ -2553,6 +2553,25 @@ window.fetch = function (input, init) {
   });
 };
 
+/* 音频元素自己的失败（跨域、证书、格式）不会经过 fetch，必须单独记 */
+const MEDIA_ERR = {
+  1: '加载被中止', 2: '网络错误', 3: '解码失败', 4: '地址不支持或跨域被拒',
+};
+el.audio.addEventListener('error', () => {
+  const e = el.audio.error || {};
+  diagPush(diag.errors, {
+    at: new Date().toLocaleTimeString(), kind: 'audio',
+    msg: 'code=' + (e.code || '?') + ' ' + (MEDIA_ERR[e.code] || e.message || '') +
+         ' src=' + (el.audio.src || '').replace(/sign=[^&]*/, 'sign=***').slice(0, 60),
+  });
+});
+el.audio.addEventListener('play', () => {
+  const p = el.audio.play();
+  if (p && p.catch) p.catch(err => diagPush(diag.errors, {
+    at: new Date().toLocaleTimeString(), kind: 'play', msg: (err && err.message) || 'play 被拒',
+  }));
+});
+
 function diagText() {
   const build = document.querySelector('meta[name=hb-build]')?.content || 'multi-file';
   const head = [
@@ -2561,6 +2580,7 @@ function diagText() {
     '构建: ' + build + ' | UA: ' + navigator.userAgent.slice(0, 80),
     '网盘: ' + (dd.base || '(未连接)') + (dd.token ? ' (已登录)' : ''),
     '曲目: ' + state.tracks.length + ' | 手机存储: ' + phLib.list.length + ' | 缓存: ' + ddCache.stats.count,
+    '网络: ' + (navigator.onLine ? '在线' : '离线'),
     '',
   ];
   const errs = diag.errors.length
