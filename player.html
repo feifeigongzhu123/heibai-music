@@ -6265,14 +6265,21 @@ async function ddConnect() {
 
 /* 递归列出一个目录下的所有音频：只拿“名字 + 路径 + 大小”，
    播放时再按需签名拉流，不复制文件。 */
-async function ddListAll(dirPath, out = [], depth = 0) {
+async function ddListAll(dirPath, out = [], depth = 0, skipped = []) {
   if (depth > 8 || out.length > 8000) return out;
   let page = 1;
   for (;;) {
-    const res = await ddApi('/api/fs/list', {
-      path: dirPath, password: '', page, per_page: 500, refresh: false,
-    }, true);
-    const content = (res.data || {}).content || [];
+    let content;
+    try {
+      const res = await ddApi('/api/fs/list', {
+        path: dirPath, password: '', page, per_page: 500, refresh: false,
+      }, true);
+      content = (res.data || {}).content || [];
+    } catch (e) {
+      // 某个子目录无权限（安卓的 Android/data 之类）就跳过，别让整次导入失败
+      skipped.push(dirPath + '（' + ddErrText(e) + '）');
+      return out;
+    }
     for (const it of content) {
       const p2 = (dirPath === '/' ? '' : dirPath) + '/' + it.name;
       if (it.is_dir) {
@@ -6295,8 +6302,14 @@ async function ddAddFolder() {
   const dir = dav.dir || '/';
   phToast('正在列出 ' + dir + ' …');
   try {
-    const items = await ddListAll(dir);
-    if (!items.length) { phToast('这个目录里没有音频'); return; }
+    const skipped = [];
+    const items = await ddListAll(dir, [], 0, skipped);
+    if (!items.length) {
+      phToast(skipped.length
+        ? '没找到音频（有 ' + skipped.length + ' 个子目录无权限，试试把存储根目录指到音乐所在的文件夹）'
+        : '这个目录里没有音频', undefined, 3600);
+      return;
+    }
     const have = new Set(state.tracks.map(t => t.davPath).filter(Boolean));
     const fresh = items.filter(it => !have.has(it.path)).map(it => {
       const [artist0, title0] = splitArtistTitle(it.name.replace(/\.[^.]+$/, ''));
@@ -6316,7 +6329,8 @@ async function ddAddFolder() {
     el.empty.hidden = true;
     el.meta.textContent = state.tracks.length + ' 首 · 本次加入 ' + fresh.length + ' 首';
     renderWindow(true);
-    phToast('已加入 ' + fresh.length + ' 首（播放时按需加载）', 1, 2200);
+    phToast('已加入 ' + fresh.length + ' 首（播放时按需加载）'
+      + (skipped.length ? '\n跳过 ' + skipped.length + ' 个无权限目录' : ''), 1, 2400);
   } catch (e) {
     phToast('列出失败：' + ddErrText(e), undefined, 2600);
   }
