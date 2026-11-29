@@ -646,7 +646,7 @@ function makeRow(i) {
 
   const title = document.createElement('span');
   title.className = 'title';
-  if (t.cat) {
+  if (t.cat && t.cat !== '网盘' && t.cat !== '手机') {
     const badge = document.createElement('span');
     badge.className = 'badge';
     badge.textContent = t.cat;
@@ -759,8 +759,14 @@ async function playIndex(i, { autoplay = true } = {}) {
     try {
       await ddRefreshUrl(t);
       if (!t.playUrl) throw new Error('没拿到播放地址');
-      if (!/^blob:/.test(t.playUrl) && location.protocol === 'https:' && /^http:\/\//i.test(t.playUrl)) {
-        await ddBlobPlayable(t);      // 混合内容只能先取字节；https 地址交给下面直连
+      if (!/^blob:/.test(t.playUrl)) {
+        if (location.protocol === 'https:' && /^http:\/\//i.test(t.playUrl) && ddSwReady()) {
+          // HTTPS 页面 + HTTP 网盘：交给 SW 同源代理，边下边播
+          ddPushAuthToSw();
+          t.playUrl = ddStreamUrl(t);
+        } else if (location.protocol === 'https:' && /^http:\/\//i.test(t.playUrl)) {
+          await ddBlobPlayable(t);    // 没有 SW 才退化成整首缓冲
+        }
       }
     } catch (e) {
       const msg = ddErrText(e);
@@ -4142,6 +4148,29 @@ async function ddApi(path, body, needToken, base, timeout) {
    只保留最近 3 首，避免内存堆积。 */
 const blobKeep = [];
 
+/* 边下边播：让 <audio> 读同源代理地址（Service Worker 转发到网盘），
+   Range 会透传，所以能拖动进度、不用先整首下载。
+   前提是 SW 已就绪并能控制当前页面；否则退回 blob 方案。 */
+function ddSwReady() {
+  return ('serviceWorker' in navigator)
+    && navigator.serviceWorker.controller
+    && navigator.serviceWorker.controller.scriptURL.indexOf('sw.js') >= 0;
+}
+
+function ddPushAuthToSw() {
+  try {
+    const basic = ddBasicAuth();
+    if (basic && navigator.serviceWorker.controller) {
+      navigator.serviceWorker.controller.postMessage({ type: 'dd-auth', basic });
+    }
+  } catch (e) {}
+}
+
+function ddStreamUrl(track) {
+  const target = ddDavUrl(track.davPath);
+  return '/__hb_stream?u=' + encodeURIComponent(target);
+}
+
 /* WebDAV 通道：和 /p/ 转发是两套实现，阿里云上经常只有它能取到文件。
    浏览器可以在 fetch 里带 Authorization，所以走 blob 播放。 */
 function ddDavUrl(davPath) {
@@ -4471,6 +4500,7 @@ async function ddConnect() {
     ddStatus('已登录，正在读取目录…');
     // 静默修正存储设置：不开转发 / WebDAV 302 都会导致取不到音频
     ddAutoFixStorage();
+    ddPushAuthToSw();
     await ddBrowse('/');
     ddStatus('');
     const box = document.getElementById('ddStatus');

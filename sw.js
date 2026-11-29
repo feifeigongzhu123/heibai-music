@@ -1,19 +1,32 @@
 'use strict';
 
 /* 黑白音乐 Service Worker
-   只缓存外壳（HTML/CSS/JS/图标），音频与 /api/* 一律走网络。
+   1) 缓存外壳（HTML/CSS/JS/图标），音频与 /api/* 走网络
+   2) 关键功能：把网盘音频“同源代理”给 <audio>，实现边下边播
+      —— HTTPS 页面不能直接加载 http://127.0.0.1 的音频（混合内容），
+         但在这里 fetch 是被允许的，于是转发成同源地址给播放器用。
+
    改代码后把 VERSION 加一，旧缓存会在 activate 时清掉。 */
 
-const VERSION = 'heibai-20261129112947';
+const VERSION = 'heibai-20261129114104';
+
 const SHELL = [
   './',
   'index.html',
-  'manifest.webmanifest?v=20261129112947',
-  'assets/style.css?v=20261129112947',
-  'assets/fx-core.js?v=20261129112947',
-  'assets/app.js?v=20261129112947',
+  'manifest.webmanifest?v=20261129114104',
+  'assets/style.css?v=20261129114104',
+  'assets/fx-core.js?v=20261129114104',
+  'assets/app.js?v=20261129114104',
   'assets/icon-192.png',
 ];
+
+/* 网盘代理凭证（页面通过 postMessage 传进来，只存在内存里） */
+let ddBasic = '';
+
+self.addEventListener('message', (ev) => {
+  const d = ev.data || {};
+  if (d.type === 'dd-auth' && typeof d.basic === 'string') ddBasic = d.basic;
+});
 
 self.addEventListener('install', (ev) => {
   ev.waitUntil(
@@ -32,16 +45,54 @@ self.addEventListener('activate', (ev) => {
   );
 });
 
+/* 同源代理：/__hb_stream?u=<encodeURIComponent(原始地址)>
+   Range 头原样透传，所以能拖动进度、不用整首下载。 */
+async function proxyStream(req) {
+  const url = new URL(req.url);
+  const target = url.searchParams.get('u');
+  if (!target) return new Response('missing u', { status: 400 });
+
+  const headers = {};
+  if (ddBasic) headers.Authorization = ddBasic;
+  const range = req.headers.get('range');
+  if (range) headers.Range = range;
+
+  let upstream;
+  try {
+    upstream = await fetch(target, { headers, redirect: 'follow' });
+  } catch (e) {
+    return new Response('upstream failed', { status: 502 });
+  }
+
+  const out = new Headers();
+  const ct = upstream.headers.get('content-type');
+  if (ct) out.set('Content-Type', ct);
+  const cr = upstream.headers.get('content-range');
+  if (cr) out.set('Content-Range', cr);
+  const cl = upstream.headers.get('content-length');
+  if (cl) out.set('Content-Length', cl);
+  out.set('Accept-Ranges', 'bytes');
+  out.set('Cache-Control', 'no-store');
+
+  return new Response(upstream.body, { status: upstream.status, headers: out });
+}
+
 self.addEventListener('fetch', (ev) => {
   const req = ev.request;
   if (req.method !== 'GET') return;
 
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+
+  // 网盘音频代理（必须放在最前面）
+  if (url.pathname === '/__hb_stream') {
+    ev.respondWith(proxyStream(req));
+    return;
+  }
+
   if (url.pathname.startsWith('/api/') || url.pathname === '/audio') return;   // 音频走网络
 
   if (req.mode === 'navigate') {
-    // 页面：网络优先，断网时回落到缓存的 index
     ev.respondWith(
       fetch(req)
         .then(res => {
@@ -54,7 +105,6 @@ self.addEventListener('fetch', (ev) => {
     return;
   }
 
-  // 静态资源：缓存优先
   ev.respondWith(
     caches.match(req).then(hit => hit || fetch(req).then(res => {
       const copy = res.clone();
