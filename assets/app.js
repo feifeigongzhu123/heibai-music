@@ -663,6 +663,14 @@ function makeRow(i) {
   artist.textContent = t.artist;
   title.appendChild(artist);
 
+  if (t.missing) {
+    const miss = document.createElement('span');
+    miss.className = 'badge miss';
+    miss.textContent = '缺';
+    title.appendChild(miss);
+    row.classList.add('missing');
+  }
+
   // 右侧的「喜欢 / 移出」按钮（不放标题里，靠右更好点）
   let heart = null;
   if (!t.local) {
@@ -787,10 +795,52 @@ async function ddRefreshUrl(track) {
   return url;
 }
 
+/* ---------- 缺失曲目 & 自动跳过 ----------
+   歌单里可以保留“找不到文件”的占位条目（missing: true），
+   播放时自动跳到下一首，不会卡在打不开的那首上。 */
+const skipGuard = { count: 0, since: 0 };
+
+function skipToast(text) {
+  phToast(text, undefined, 1800);
+}
+
+function reportSkip(text) {
+  const now = Date.now();
+  if (now - skipGuard.since > 6000) { skipGuard.count = 0; skipGuard.since = now; }
+  skipGuard.count++;
+  if (skipGuard.count > 25) {
+    skipToast('连续跳过太多，先停下——检查网盘是否已连接');
+    return false;
+  }
+  skipToast(text);
+  return true;
+}
+
+/* 从 i 开始往后找第一首“能播”的；找不到就返回 -1 */
+function nextPlayable(from) {
+  const n = state.tracks.length;
+  for (let step = 1; step <= n; step++) {
+    const j = (from + step) % n;
+    const t = state.tracks[j];
+    if (t && !t.missing) return j;
+  }
+  return -1;
+}
+
+function skipToNext(from, reason) {
+  const j = nextPlayable(from);
+  if (j < 0) { el.nowArtist.textContent = '这个列表里没有可播放的歌'; return; }
+  const t = state.tracks[from];
+  const label = t ? (t.title || t.artist || '') : '';
+  if (reportSkip((reason ? reason + '：' : '跳过：') + label)) playIndex(j);
+}
+
 async function playIndex(i, { autoplay = true } = {}) {
   if (i < 0 || i >= state.tracks.length) return;
   state.index = i;
   const t = state.tracks[i];
+  if (!t) return;
+  if (t.missing) { skipToNext(i, '这首没有文件'); return; }
   if (t.phone) await phEnsureUrl(t.fileName);
   bumpPlay(t);
   if (!t.davPath && /^dd:/.test(t.path || '')) t.davPath = t.path.slice(3);
@@ -811,7 +861,8 @@ async function playIndex(i, { autoplay = true } = {}) {
       const msg = ddErrText(e);
       el.meta.textContent = '这首打不开：' + msg;
       el.nowArtist.textContent = '网盘 · ' + msg;
-      phToast('这首打不开：' + msg, undefined, 3200);
+      t.broken = true;
+      skipToNext(i, '打不开（' + msg + '）');
       return;
     }
   }
@@ -3885,6 +3936,147 @@ function syncView() {
   renderWindow(true);
   updateLikeUI();
 }
+
+/* ---------- 内置歌单：黑白永存（63 首） ----------
+   曲目清单来自酷狗歌单导出。导入时在当前曲库里按“歌手+标题”匹配，
+   匹配不到的保留成占位条目（标“缺”），播放时自动跳过。 */
+const YONGCUN_SONGS = [
+  ['蔡健雅', '越来越不懂'],
+  ['礼越', '风月吻眉梢'],
+  ['Carpetman', 'What Does It Mean to You (Explicit)'],
+  ['耳朵温柔乡', 'Stray.wav (氛围SLOWED)'],
+  ['粥粥和小伙', '青春的颜色'],
+  ['Charlie Puth', 'Attention'],
+  ['莉莉周她说 Lily Chou-Chou Lied', '爱人'],
+  ['俺酱、马里奥', '无意之间'],
+  ['Trouble Maker', '내일은 없어 (没有明天)'],
+  ['卦者灵风', '巨人症'],
+  ['Oliver Tree', 'Life Goes On'],
+  ['Ariana Grande', '7 rings'],
+  ['Kali Uchis', 'Moonlight'],
+  ['Sixteen', '花间+忘了算了 (氛围版)'],
+  ['阮声入梦寒', '决别书 (钢琴氛围版)'],
+  ['早晚晚', '秋天的故事 (inst.)'],
+  ['橘子味的小呆毛', '鳥の詩 (鸟之诗)(纯享版)'],
+  ['小小芳卿颜', '无人知晓的我 (钢琴版)'],
+  ['树屋女孩', '胭脂妆'],
+  ['蓝心羽', '寂寞烟火'],
+  ['カササギ', 'バカみたいに (Like an idiot)'],
+  ['安艺恩', '출항 (Sailing)'],
+  ['Jony J', '山脚 (Beyond The Summit)'],
+  ['Caravan Palace', 'Lay Down'],
+  ['草蜢', '半点心'],
+  ['cici_', '我看过'],
+  ['한나', 'Luxury'],
+  ['Badshah、Payal Dev', 'Sajna, Say Yes To The Dress'],
+  ['Aya Nakamura', 'Copines'],
+  ['马可', '熄灭 (你总问在⼀起会不会感到厌倦)'],
+  ['Ice Paper', '心如止水'],
+  ['任然', '无人之岛'],
+  ['薛之谦', '演员'],
+  ['蔡健雅', '红色高跟鞋'],
+  ['李荣浩', '戒烟'],
+  ['Jombriel、DFZM、Jøtta', 'VITAMINA'],
+  ['宇多田ヒカル', 'Merry Christmas Mr. Lawrence - FYI'],
+  ['聒噪的王海颖', '天龙八部之宿敌'],
+  ['告五人', '带我去找夜生活'],
+  ['M.Sasuke', 'GG EZ (Nightcore)(Explicit)'],
+  ['Vienna', 'Luxurious (氛围版)'],
+  ['Ghost (王琳凯)', '你最近还好吗'],
+  ['金志文', '远走高飞 (律动版)'],
+  ['告五人', '我想要占据你'],
+  ['胡睿', '麻醉师'],
+  ['Trouble Maker', 'Trouble Maker'],
+  ['李荣浩', '恋人'],
+  ['ARI HICKS', 'Kiss Me, Kill Me'],
+  ['宝石Gem', '枪火 (相对那就针锋相对)'],
+  ['阿肆', '喜欢'],
+  ['阿肆、郭采洁', '世界上的另一个我'],
+  ['黄小琥', '现在那边是几点'],
+  ['Glass Animals', 'The Other Side Of Paradise (天堂彼岸)(Explicit)'],
+  ['礼越', '静音恋人 (两颗缠绕的心)'],
+  ['呆小帅', '锁 (R&B版)'],
+  ['A1 TRIP、大籽、Lil E', '放空'],
+  ['Ice Spice', 'Big Guy (from "The SpongeBob Movie: Search for SquarePants”)'],
+  ['Ice Paper', '中间人'],
+  ['呆小帅', '洛春赋 (律动版)'],
+  ['deca joins', '浴室'],
+  ['Walk off the Earth、D Smoke', 'Bet On Me (Organic Version)'],
+  ['Hotel Ugly', 'Shut up My Moms Calling'],
+  ['Kam Ridr', 'Luvsic (忧郁鼓点)'],
+];
+
+function ycNorm(x) {
+  return String(x || '')
+    .toLowerCase()
+    .replace(/\.[a-z0-9]{1,5}$/i, '')
+    .replace(/^\d{1,4}[\.\-_\s]+/, '')
+    .replace(/[\s\u3000\-_（）()\[\]【】《》<>·・,，.。!！?？"'’“”+|&/、+]/g, '');
+}
+
+function buildYongcunPlaylist() {
+  if (!state.tracks.length) { phToast('曲库还是空的，先连网盘或导入歌'); return null; }
+
+  const idx = [];
+  state.tracks.forEach((t, i) => {
+    if (t.missing) return;
+    const nf = ycNorm((t.artist || '') + (t.title || ''));
+    const nf2 = ycNorm((t.title || '') + (t.artist || ''));
+    const nt = ycNorm(t.title);
+    const na = ycNorm(t.artist);
+    idx.push({ i, t, nf, nf2, nt, na });
+  });
+
+  const items = [];
+  let hitCount = 0;
+  YONGCUN_SONGS.forEach(([artist, title], k) => {
+    const na = ycNorm(artist);
+    const nt = ycNorm(title);
+    let best = null;
+    // 1) 歌手 + 标题都对得上
+    for (const c of idx) {
+      if (!c.nt || !c.na) continue;
+      if (c.na.includes(na) || na.includes(c.na)) {
+        if (c.nt === nt || c.nt.includes(nt) || nt.includes(c.nt)) { best = c; break; }
+      }
+    }
+    // 2) 只要标题完全一致（歌手写法不同，比如多人合唱）
+    if (!best) {
+      for (const c of idx) {
+        if (c.nt === nt) { best = c; break; }
+      }
+    }
+    if (best) {
+      hitCount++;
+      const snap = snapTrack(best.t);
+      snap.davPath = best.t.davPath || '';
+      snap.remote = !!best.t.davPath;
+      items.push(snap);
+    } else {
+      items.push({
+        path: 'missing:yc' + k, title, artist, tag: '', format: '',
+        sizeMB: 0, cat: '网盘', source: '黑白永存', missing: true,
+      });
+    }
+  });
+
+  const name = '黑白永存（' + YONGCUN_SONGS.length + '）';
+  let pl = lib.playlists.find(x => x.name === name);
+  if (!pl) { pl = { id: 'pl' + Date.now().toString(36), name, items: [] }; lib.playlists.push(pl); }
+  pl.items = items;
+  saveLib();
+  renderLibUI();
+
+  phToast('歌单已生成：' + hitCount + ' 首可播，' + (items.length - hitCount) + ' 首缺文件（自动跳过）', 1, 3200);
+  return pl;
+}
+
+document.querySelectorAll('[data-act="yongcun"]').forEach(b => {
+  b.addEventListener('click', () => {
+    const pl = buildYongcunPlaylist();
+    if (pl) { settingsOpen(false); setView('pl', pl.id); }
+  });
+});
 
 /* ---------- 播放次数 & 热门歌单 ----------
    热度 = 本地播放次数（权重最高）+ 喜欢 + 在列表里的靠前程度。

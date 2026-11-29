@@ -1429,3 +1429,14 @@ input, textarea, .settings input, .settings textarea, #diagText {
 .va-row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .va-row small { color: var(--dim2); font-size: 11px; }
 .va-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+
+/* 歌单里“找不到文件”的占位行：变暗、标题划线、右侧标「缺」 */
+.row.missing .t { color: #6a6a73; }
+.row.missing .a { color: #4a4a52; }
+.row.missing { opacity: .55; }
+.row .badge.miss {
+  color: #ff8a8a;
+  border-color: #4a2a2e;
+  background: #1e1416;
+  flex: none;
+}
