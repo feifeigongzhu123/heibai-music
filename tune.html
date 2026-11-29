@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>自动调音 · 黑白音乐</title>
+<link rel="stylesheet" href="assets/style.css">
+<style>
+  body { overflow: auto; }
+  .tune {
+    max-width: 900px; margin: 0 auto; padding: 8px 28px 60px;
+  }
+  .tune h2 { font-size: 15px; letter-spacing: 2px; color: var(--dim); font-weight: 500; margin: 26px 0 12px; }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .field { display: flex; flex-direction: column; gap: 6px; }
+  .field label { font-size: 12px; color: var(--dim2); }
+  select, .tune input[type=range] {
+    background: #14141a; border: 1px solid #26262c; color: var(--text);
+    border-radius: 6px; padding: 9px 10px; font-size: 13px; outline: none;
+  }
+  select:focus { border-color: #3a3a46; }
+  .steps { font-size: 13px; color: var(--dim); line-height: 1.9; }
+  .steps b { color: var(--text); font-weight: 500; }
+  .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 16px; }
+  .btn {
+    border: 1px solid #2c2c33; border-radius: 6px; padding: 10px 18px;
+    font-size: 13px; color: var(--text); background: #16161b;
+  }
+  .btn:hover { border-color: #45454f; }
+  .btn.primary { background: var(--accent); color: #0a0a0b; border-color: var(--accent); font-weight: 600; }
+  .btn.primary:hover { background: #dedee2; }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .status { margin-top: 14px; font-size: 13px; color: var(--dim); min-height: 22px; }
+  .status.err { color: #f08080; }
+  .status.ok { color: #7ee2a8; }
+  .bar-wrap { height: 3px; background: #222; border-radius: 3px; overflow: hidden; margin-top: 10px; }
+  .bar-fill { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+  canvas { width: 100%; height: 240px; display: block; background: #0d0d10; border: 1px solid #1e1e23; border-radius: 8px; }
+  .legend { display: flex; gap: 18px; font-size: 12px; color: var(--dim2); margin-top: 8px; }
+  .legend i { display: inline-block; width: 14px; height: 2px; vertical-align: middle; margin-right: 6px; }
+  .hint { font-size: 12px; color: #55555e; line-height: 1.9; margin-top: 10px; }
+  .tabs { display: flex; gap: 8px; margin-bottom: 14px; }
+  .tabs button {
+    font-size: 12px; padding: 6px 14px; border-radius: 99px;
+    border: 1px solid #26262c; color: var(--dim);
+  }
+  .tabs button.on { background: var(--accent); color: #0a0a0b; border-color: var(--accent); }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="logo" aria-hidden="true">◐</span>
+    <span class="name">自动调音</span>
+  </div>
+  <div class="meta">按车内环境自动生成补偿 EQ</div>
+</header>
+
+<main class="tune">
+  <div class="tabs">
+    <button id="tabReal" class="on">实测（麦克风）</button>
+    <button id="tabSim">模拟（自检）</button>
+  </div>
+
+  <h2>调音对象</h2>
+  <div class="tabs" id="targetTabs">
+    <button id="targetBt" class="on">蓝牙（车载蓝牙）</button>
+    <button id="targetWired">非蓝牙（USB / AUX / 系统默认）</button>
+  </div>
+  <p class="hint" id="targetHint">
+    蓝牙模式会等更久（蓝牙延迟约 150–300ms）、平均更久，并且不补偿 16kHz——SBC/AAC 编码会把这一段砍掉，硬补只会放大编码噪声。
+  </p>
+
+  <h2>设备</h2>
+  <div class="row2">
+    <div class="field">
+      <label>输出设备（选车载蓝牙）</label>
+      <select id="outDev"></select>
+    </div>
+    <div class="field">
+      <label>麦克风（放在驾驶位耳侧）</label>
+      <select id="inDev"></select>
+    </div>
+  </div>
+  <p class="hint" id="devHint">蓝牙输出受系统限制：需要系统已配对并连接车机；网页只能切到系统已暴露的设备。</p>
+
+  <h2>测量</h2>
+  <ol class="steps">
+    <li>车停好、关门窗，把设备放在<b>驾驶位头部位置</b></li>
+    <li>车机音量调到约 <b>60%</b>，关闭车内音效/环绕/等响</li>
+    <li>点“开始测量”，全程约 <b>20 秒</b>，期间保持安静、<b>页面留在前台</b>（切后台会被浏览器节流变慢）</li>
+  </ol>
+  <div class="row2" style="margin-top:14px">
+    <div class="field">
+      <label>补偿强度 <span id="strengthVal">70%</span></label>
+      <input type="range" id="strength" min="0" max="100" value="70">
+    </div>
+    <div class="field">
+      <label>测量音量（车机音量另调）</label>
+      <input type="range" id="level" min="10" max="100" value="55">
+    </div>
+  </div>
+
+  <div class="row2" style="margin-top:14px">
+    <div class="field">
+      <label class="switch-line">
+        <input type="checkbox" id="usePink" checked>
+        <span>测量用粉噪声（更接近真实听感的车内噪声）</span>
+      </label>
+    </div>
+    <div class="field">
+      <button id="btnPink" class="btn" style="width:100%">播放粉噪声（听系统）</button>
+    </div>
+  </div>
+
+  <div class="actions">
+    <button id="btnMeasure" class="btn primary">开始测量</button>
+    <button id="btnPreview" class="btn" disabled>试听对比</button>
+    <button id="btnSave" class="btn" disabled>保存为「车内·蓝牙」预设</button>
+    <button id="btnClear" class="btn">清除已保存</button>
+  </div>
+  <div class="status" id="status">等待开始</div>
+  <div class="bar-wrap"><div class="bar-fill" id="progress"></div></div>
+
+  <h2>结果</h2>
+  <canvas id="chart" width="1600" height="480"></canvas>
+  <div class="legend">
+    <span><i style="background:#5a5a66"></i>车内实测响应</span>
+    <span><i style="background:#ffffff"></i>补偿曲线</span>
+  </div>
+  <p class="hint" id="resultHint">测量后这里会显示各频段的偏差与生成的补偿量。补偿会写成一个独立的「车内」预设，不影响原有 8 个预设。</p>
+</main>
+
+<audio id="spk" crossorigin="anonymous"></audio>
+<script src="assets/tune.js"></script>
+</body>
+</html>
