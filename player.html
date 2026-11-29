@@ -6169,15 +6169,17 @@ function ddErrText(e) {
   return m;
 }
 
-async function ddApi(path, body, needToken, base) {
+async function ddApi(path, body, needToken, base, timeout) {
   const headers = { 'Content-Type': 'application/json' };
   if (needToken && dd.token) headers.Authorization = dd.token;
   const root = (base || dd.base).replace(/\/+$/, '');
+  // 列目录/取地址在慢网盘上可能十几秒，给足时间（登录取默认 12 秒就够）
+  const ms = timeout || (/fs\/(list|get)/.test(path) ? 45000 : 12000);
   const res = await ddFetch(root + path, {
     method: 'POST',
     headers,
     body: JSON.stringify(body || {}),
-  });
+  }, ms);
   const json = await res.json().catch(() => ({}));
   if (json.code && json.code !== 200) {
     throw new Error(json.message || ('HTTP ' + res.status));
@@ -6478,9 +6480,20 @@ async function ddBrowse(path) {
   list.appendChild(loading);
 
   try {
-    const res = await ddApi('/api/fs/list', {
-      path: dav.dir, password: '', page: 1, per_page: 500, refresh: false,
-    }, true);
+    loading.textContent = '正在读取 ' + dav.dir + ' …（目录大时要十几秒）';
+    let res;
+    try {
+      res = await ddApi('/api/fs/list', {
+        path: dav.dir, password: '', page: 1, per_page: 500, refresh: false,
+      }, true);
+    } catch (e1) {
+      // 慢网盘第一次列目录常常超时，再试一次基本就出来了
+      loading.textContent = '目录有点慢，正在重试…';
+      await new Promise(r => setTimeout(r, 800));
+      res = await ddApi('/api/fs/list', {
+        path: dav.dir, password: '', page: 1, per_page: 500, refresh: false,
+      }, true);
+    }
     const content = (res.data || {}).content || [];
     const items = content
       .filter(it => it.is_dir || /\.(mp3|wav|flac|m4a|ape|ogg|aac)$/i.test(it.name))
