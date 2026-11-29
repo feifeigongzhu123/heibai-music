@@ -7285,7 +7285,7 @@ function davSetMode(mode) {
    · 其余几档用 OfflineAudioContext 一次性渲染成带纹理的长缓冲（雨滴颗粒、
      阵风扫频、鲸叫滑音、车厢闷响），再循环播，比实时滤白噪真实得多。
    全部本地生成/取样，不占流量。 */
-const amb = { kind: 'off', vol: 0.25, ctx: null, out: null, src: null, bufs: {}, busy: false };
+const amb = { kind: 'off', want: 'off', playingKind: null, vol: 0.25, ctx: null, out: null, src: null, bufs: {}, busy: false };
 
 function ambCtx() {
   if (fx.ctx) return fx.ctx;
@@ -7346,8 +7346,8 @@ function ambEncodeWav(buf) {
 }
 
 /* 找《有光的地方》这首歌，取前 N 秒做海浪取样 */
-async function ambSeaSample(ctx, secs = 10) {
-  const key = 'sea' + secs;
+async function ambSeaSample(ctx, secs = 20) {
+  const key = 'sea' + secs + 'rt';
   if (amb.bufs[key]) return amb.bufs[key];
 
   // 1) 先看缓存
@@ -7385,25 +7385,37 @@ async function ambSeaSample(ctx, secs = 10) {
   try { decoded = await ctx.decodeAudioData(ab.slice(0)); } catch (e) { return null; }
 
   const rate = decoded.sampleRate;
-  const len = Math.min(decoded.length, Math.floor(rate * secs));
-  const slice = ctx.createBuffer(Math.min(2, decoded.numberOfChannels), len, rate);
-  for (let c = 0; c < slice.numberOfChannels; c++) {
-    slice.copyToChannel(decoded.getChannelData(c).subarray(0, len), c);
-  }
-  // 首尾各 0.4 秒交叉淡入淡出，循环接缝不“咔”
-  const fade = Math.floor(rate * 0.4);
-  for (let c = 0; c < slice.numberOfChannels; c++) {
-    const d = slice.getChannelData(c);
-    for (let i = 0; i < fade; i++) {
-      const k = i / fade;
+  const fwdLen = Math.min(decoded.length, Math.floor(rate * secs));
+  if (fwdLen < rate) return null;
+
+  /* “正放 + 倒放”拼成一个 2×secs 的循环：
+     正放末尾 == 倒放开头、倒放末尾 == 正放开头，所以接缝天然连续，
+     听不出重复（10 秒 → 20 秒，20 秒 → 40 秒）。 */
+  const ch = Math.min(2, decoded.numberOfChannels);
+  const total = fwdLen * 2;
+  const out = ctx.createBuffer(ch, total, rate);
+
+  for (let c = 0; c < ch; c++) {
+    const src = decoded.getChannelData(c);
+    const d = out.getChannelData(c);
+    for (let i = 0; i < fwdLen; i++) {
+      d[i] = src[i];
+      d[total - 1 - i] = src[i];
+    }
+    // 只在两个接缝处做很短的淡入淡出，消掉残余的直流“咔”
+    const f = Math.floor(rate * 0.03);
+    for (let i = 0; i < f; i++) {
+      const k = i / f;
       d[i] *= k;
-      d[len - 1 - i] *= k;
+      d[total - 1 - i] *= k;
     }
   }
 
-  amb.bufs[key] = slice;
-  try { await phPut('amb', key, { blob: ambEncodeWav(slice), at: Date.now() }); } catch (e) {}
-  return slice;
+  amb.bufs[key] = out;
+  try { await phPut('amb', key, { blob: ambEncodeWav(out), at: Date.now() }); } catch (e) {}
+  // 清掉旧的 10 秒缓存
+  if (secs !== 10) { try { await phDel('amb', 'sea10'); } catch (e) {} }
+  return out;
 }
 
 /* 用 OfflineAudioContext 渲染一档环境声（带纹理，可循环） */
@@ -7573,7 +7585,7 @@ async function ambRenderSynth(kind) {
 async function ambGetBuffer(kind) {
   const ctx = ambCtx();
   if (kind === 'sea') {
-    const real = await ambSeaSample(ctx);
+    const real = await ambSeaSample(ctx, 20);
     if (real) return real;
     return await ambRenderSynth('whale');       // 取不到取样时退回合成海床
   }
@@ -7605,25 +7617,34 @@ function ambSyncUI() {
   if (volVal) volVal.textContent = Math.round(amb.vol * 100) + '%';
 }
 
-async function ambApply(kind) {
-  const next = kind || 'off';
-  ambStop();
-  amb.kind = next;
-  ambSyncUI();
-  save('amb', { kind: amb.kind, vol: amb.vol });
-  if (next === 'off') return;
-
-  const tip = document.getElementById('ambTip');
-  if (amb.busy) return;
-  amb.busy = true;
-  if (tip) tip.textContent = next === 'sea' ? '正在准备海浪取样（取《有光的地方》前 10 秒）…' : '正在生成环境声…';
-
-  try {
+/* 期望播放的档位（amb.want）和实际在播的档位（amb.playingKind）。
+   任何异常（切换中、上下文挂起、被系统打断）都由守护循环补回来，
+   不会出现“音量一调就没声了”。 */
+async function ambEnsure() {
+  const want = amb.want || 'off';
+  if (want === 'off') {
+    if (amb.src) ambStop();
+    amb.playingKind = null;
+    return;
+  }
+  if (amb.src && amb.playingKind === want) {
     const ctx = ambCtx();
     if (ctx.state === 'suspended') ctx.resume().catch(() => {});
-    const buf = await ambGetBuffer(next);
-    if (amb.kind !== next) return;              // 生成期间又切走了
+    if (amb.out) amb.out.gain.value = amb.vol;
+    return;
+  }
+  if (amb.busy) return;
+  amb.busy = true;
 
+  const tip = document.getElementById('ambTip');
+  try {
+    const ctx = ambCtx();
+    if (ctx.state === 'suspended') await ctx.resume().catch(() => {});
+    const buf = await ambGetBuffer(want);
+    if (!buf) throw new Error('没取到音频');
+    if ((amb.want || 'off') !== want) return;      // 生成期间又切走了
+
+    ambStop();
     const src = ctx.createBufferSource();
     src.buffer = buf;
     src.loop = true;
@@ -7633,11 +7654,12 @@ async function ambApply(kind) {
     src.start();
     amb.src = src;
     amb.out = out;
+    amb.playingKind = want;
 
     if (tip) {
-      tip.textContent = next === 'sea'
-        ? '海浪来自《有光的地方》前 10 秒，已循环播放。'
-        : '已开始播放，音量可在下面调。';
+      tip.textContent = want === 'sea'
+        ? '海浪来自《有光的地方》（正放+倒放无缝循环，约 40 秒）。'
+        : '正在播放，音量可在下面调。';
     }
   } catch (e) {
     if (tip) tip.textContent = '生成失败：' + (e.message || e);
@@ -7646,10 +7668,29 @@ async function ambApply(kind) {
   }
 }
 
+function ambApply(kind) {
+  const next = kind || 'off';
+  amb.kind = next;
+  amb.want = next;
+  ambSyncUI();
+  save('amb', { kind: amb.kind, vol: amb.vol });
+  ambEnsure();
+}
+
+/* 守护循环：只要期望是在播，就保证一直有声 */
+setInterval(() => {
+  if (amb.want && amb.want !== 'off') ambEnsure();
+}, 1800);
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && amb.want && amb.want !== 'off') ambEnsure();
+});
+
 (() => {
   const saved = restore('amb', { kind: 'off', vol: 0.25 }) || {};
   amb.vol = typeof saved.vol === 'number' ? saved.vol : 0.25;
   amb.kind = saved.kind || 'off';
+  amb.want = amb.kind;
 
   const row = document.querySelector('[data-act="amb"]');
   const pop = document.getElementById('ambPop');
@@ -7677,6 +7718,7 @@ async function ambApply(kind) {
       amb.vol = Number(vol.value) / 100;
       if (volVal) volVal.textContent = vol.value + '%';
       if (amb.out) amb.out.gain.value = amb.vol;
+      ambEnsure();          // 万一被系统打断了，这里补回来
       save('amb', { kind: amb.kind, vol: amb.vol });
     });
     ambSyncUI();
