@@ -5482,6 +5482,47 @@ async function ambApply(kind) {
   }
 })();
 
+/* ---------- 网盘面板交互 ---------- */
+(() => {
+  dav.pop = davEl('davPop');
+  const btnDav = davEl('btnDav');
+  if (!dav.pop || !btnDav) return;
+
+  btnDav.addEventListener('click', () => {
+    dav.pop.hidden = !dav.pop.hidden;
+    btnDav.classList.toggle('on', !dav.pop.hidden);
+    if (!dav.pop.hidden) el.fxPop.hidden = true;
+  });
+
+  const davCloseBtn = davEl('davClose');
+  if (davCloseBtn) davCloseBtn.addEventListener('click', () => { dav.pop.hidden = true; });
+
+  const proxyBtn = davEl('ddFixProxy');
+  if (proxyBtn) proxyBtn.addEventListener('click', ddEnableProxy);
+
+  const addAll = davEl('davAddAll');
+  if (addAll) addAll.addEventListener('click', ddAddFolder);
+
+  const addBtn = davEl('davAdd');
+  if (addBtn) addBtn.addEventListener('click', davAdd);
+
+  const upBtn = davEl('davUp');
+  if (upBtn) upBtn.addEventListener('click', () => {
+    const parts = dav.dir.replace(/\/+$/, '').split('/').filter(Boolean);
+    parts.pop();
+    const up = '/' + parts.join('/');
+    if (dav.mode === 'direct') { ddBrowse(up); return; }
+    if (!dav.cur) return;
+    davOpenBrowse(dav.cur, up);
+  });
+
+  document.addEventListener('pointerdown', (ev) => {
+    if (dav.pop.hidden) return;
+    if (dav.pop.contains(ev.target) || btnDav.contains(ev.target)) return;
+    dav.pop.hidden = true;
+  });
+})();
+
 /* 语音唤醒开关：设置里一行就能开/关，不用先点语音按钮 */
 function renderWakeStat() {
   const box = document.getElementById('wakeStat');
@@ -5503,25 +5544,4 @@ document.querySelectorAll('[data-act="wake"]').forEach(b => {
   b.addEventListener('click', toggleWake);
 });
 
-  const addAll = davEl('davAddAll');
-  if (addAll) addAll.addEventListener('click', ddAddFolder);
-
-  const addBtn = davEl('davAdd');
-  if (addBtn) addBtn.addEventListener('click', davAdd);   // 经电脑模式已隐藏，没有这个按钮
-
-  davEl('davUp').addEventListener('click', () => {
-    const parts = dav.dir.replace(/\/+$/, '').split('/').filter(Boolean);
-    parts.pop();
-    const up = '/' + parts.join('/');
-    if (dav.mode === 'direct') { ddBrowse(up); return; }
-    if (!dav.cur) return;
-    davOpenBrowse(dav.cur, up);
-  });
-
-  document.addEventListener('pointerdown', (ev) => {
-    if (dav.pop.hidden) return;
-    if (dav.pop.contains(ev.target) || btnDav.contains(ev.target)) return;
-    dav.pop.hidden = true;
-  });
-})();
 
