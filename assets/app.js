@@ -4118,12 +4118,47 @@ async function ddApi(path, body, needToken, base, timeout) {
    只保留最近 3 首，避免内存堆积。 */
 const blobKeep = [];
 
+/* 后台预取下一首：手机上每首都要整段缓冲，不预取就会“点了半天才出声”。
+   只保留最近 2 首的 Blob，内存可控。 */
+const pfBlobs = new Map();
+
+async function ddPrefetch(track) {
+  if (!track || !track.davPath) return;
+  if (pfBlobs.has(track.davPath)) return;
+  if (await phGet('cache', track.davPath).catch(() => null)) return;   // 已经在磁盘缓存里
+
+  const copy = Object.assign({}, track);
+  try {
+    await ddRefreshUrl(copy);
+    const url = copy.playUrl || '';
+    if (!url) return;
+    const r = await ddFetch(url, { method: 'GET' }, 120000);
+    if (!r.ok) return;
+    const blob = await r.blob();
+    if (!blob.size) return;
+    pfBlobs.set(track.davPath, blob);
+    while (pfBlobs.size > 2) pfBlobs.delete(pfBlobs.keys().next().value);
+  } catch (e) { /* 预取失败无所谓 */ }
+}
+
 async function ddBlobPlayable(track) {
   const url = track.playUrl || '';
   if (!url) return;
   const needBlob = (location.protocol === 'https:' && /^http:\/\//i.test(url))
     || /^https:\/\/(127\.0\.0\.1|localhost)/i.test(url);   // 自签证书也别直接喂给 audio
   if (!needBlob) return;
+
+  const pf = pfBlobs.get(track.davPath);
+  if (pf) {
+    pfBlobs.delete(track.davPath);
+    track.playUrl = URL.createObjectURL(pf);
+    track.blobbed = true;
+    blobKeep.push(track.playUrl);
+    while (blobKeep.length > 4) {
+      try { URL.revokeObjectURL(blobKeep.shift()); } catch (e) {}
+    }
+    return;
+  }
 
   el.meta.textContent = '正在读取音频…';
 
