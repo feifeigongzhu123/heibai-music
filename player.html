@@ -1607,6 +1607,7 @@ body.no-tracks .list-head { display: none; }
         <button id="davUp" class="text-btn">↑ 上一级</button>
         <span id="davPath">/</span>
         <button id="davAddAll" class="text-btn" style="margin-left:auto">整个文件夹加入列表</button>
+        <button id="ddFixProxy" class="text-btn">开启网盘转发</button>
       </div>
       <div class="dav-list" id="davList"></div>
     </div>
@@ -6253,6 +6254,42 @@ function ddPickUrl(base, davPath, data) {
   return raw;
 }
 
+/* 开启“Web 代理”（web_proxy）：有些存储默认关着，Alist 就不许走 /p/ 转发，
+   结果直链是外部 CDN、播放器又需要 CORS，就播不了。
+   这里用管理接口把该存储的 web_proxy 打开（可逆，用户可随时在 Alist 里关回去）。 */
+async function ddEnableProxy() {
+  if (!dd.token) { ddStatus('先点「连接」登录', 'err'); return; }
+  if (!confirm('把网盘存储改成“经 Alist 转发（Web 代理）”？\n\n这样音频地址会走本机 Alist，播放器才能播。随时可在 Alist 里改回。')) return;
+
+  ddStatus('正在读取存储列表…');
+  let list;
+  try {
+    list = await ddApi('/api/admin/storage/list', {}, true);
+  } catch (e) {
+    ddStatus('读取失败：' + ddErrText(e) + '\n（账号需要有管理权限）', 'err');
+    return;
+  }
+  const items = (list.data && list.data.content) || list.data || [];
+  const targets = items.filter(st => !st.web_proxy && st.driver !== 'Local');
+  if (!targets.length) {
+    ddStatus('所有存储都已经开启转发了；如果还播不了，多半是别的原因', 'err');
+    return;
+  }
+
+  const done = [];
+  for (const st of targets) {
+    try {
+      await ddApi('/api/admin/storage/update', { ...st, web_proxy: true }, true);
+      done.push(st.mount_path);
+    } catch (e) {
+      ddStatus('修改 ' + st.mount_path + ' 失败：' + ddErrText(e), 'err');
+    }
+  }
+  ddStatus(done.length
+    ? '已开启转发：' + done.join('、') + '\n现在回去点歌试试'
+    : '没有改动任何存储', done.length ? '' : 'err');
+}
+
 /* 探测一个地址上是不是 Alist/OpenList */
 async function ddProbe(base) {
   try {
@@ -6621,6 +6658,9 @@ function davSetMode(mode) {
   });
 
   davEl('davClose').addEventListener('click', () => { dav.pop.hidden = true; });
+  const proxyBtn = davEl('ddFixProxy');
+  if (proxyBtn) proxyBtn.addEventListener('click', ddEnableProxy);
+
   const addAll = davEl('davAddAll');
   if (addAll) addAll.addEventListener('click', ddAddFolder);
 
