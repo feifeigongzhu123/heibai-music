@@ -1353,6 +1353,16 @@ const ddCacheLrc = new Map();
 /* 从网盘同一目录取同名 .lrc */
 async function ddSidecarLrc(davPath) {
   const lrcPath = davPath.replace(/\.[^./]+$/, '.lrc');
+  const basic = ddBasicAuth();
+
+  // 先试 WebDAV（最稳）
+  if (basic) {
+    try {
+      const r = await ddFetch(ddDavUrl(lrcPath), { method: 'GET', headers: { Authorization: basic } }, 20000);
+      if (r.ok) return await r.text();
+    } catch (e) {}
+  }
+
   const res = await ddApi('/api/fs/get', { path: lrcPath, password: '' }, true);
   const url = ddPickUrl(dd.base, lrcPath, res.data || {});
   if (!url) return '';
@@ -4118,6 +4128,21 @@ async function ddApi(path, body, needToken, base, timeout) {
    只保留最近 3 首，避免内存堆积。 */
 const blobKeep = [];
 
+/* WebDAV 通道：和 /p/ 转发是两套实现，阿里云上经常只有它能取到文件。
+   浏览器可以在 fetch 里带 Authorization，所以走 blob 播放。 */
+function ddDavUrl(davPath) {
+  const root = (dd.base || '').replace(/\/+$/, '');
+  const enc = String(davPath || '').split('/').map(x => encodeURIComponent(x)).join('/');
+  return root + '/dav' + enc;
+}
+
+function ddBasicAuth() {
+  const u = dd.user || restore('ddUser', 'admin');
+  const p = dd.pass || restore('ddPass', '');
+  if (!u) return '';
+  try { return 'Basic ' + btoa(unescape(encodeURIComponent(u + ':' + p))); } catch (e) { return ''; }
+}
+
 /* 后台预取下一首：手机上每首都要整段缓冲，不预取就会“点了半天才出声”。
    只保留最近 2 首的 Blob，内存可控。 */
 const pfBlobs = new Map();
@@ -4168,7 +4193,9 @@ async function ddBlobPlayable(track) {
      3) 带 Range: bytes=0- 再试一次（有的服务对代理的 Range 处理不友好） */
   const root = (dd.base || '').replace(/\/+$/, '');
   const enc = String(track.davPath || '').split('/').map(x => encodeURIComponent(x)).join('/');
+  const basic = ddBasicAuth();
   const tries = [
+    { name: 'WebDAV', url: ddDavUrl(track.davPath), headers: basic ? { Authorization: basic } : {} },
     { name: '转发', url },
     { name: '直链', url: track.rawUrl || '' },
     { name: '下载口', url: track.ddSign ? root + '/d' + enc + '?sign=' + encodeURIComponent(track.ddSign) : '' },
