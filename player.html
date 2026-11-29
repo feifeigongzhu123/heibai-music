@@ -1484,7 +1484,7 @@ body.no-tracks .list-head { display: none; }
           <span>选手机里的歌</span><em>可一次多选，最稳</em>
         </button>
         <button class="set-row" data-act="phonefolder">
-          <span>导入整个文件夹</span><em>选音乐所在那层，别选整个手机</em>
+          <span>选文件夹播放</span><em>先能播，再决定存不存</em>
         </button>
         <button class="set-row" data-act="phonestat">
           <span>手机曲库</span><em>统计中…</em>
@@ -2388,22 +2388,13 @@ async function phImport(files) {
   const queue = audio.filter(f => !have.has(f.name));
   if (!queue.length) return 0;
 
-  // 规模确认：一次选进几十 GB 会写很久，先说清楚
-  const totalSize = queue.reduce((sum, f) => sum + f.size, 0);
-  if (queue.length > 600 || totalSize > 6e9) {
-    const gb = (totalSize / 1073741824).toFixed(1);
-    if (!confirm(`这次选了 ${queue.length} 首，共 ${gb} GB。\n\n浏览器存储放这么多会写很久、也可能装不下。\n建议只存常听的一部分（比如 200–300 首）。\n\n仍然继续吗？`)) {
-      return 0;
-    }
-  }
-
   // 配额预检：留 10% 余量
   let free = Infinity;
   try {
     const est = await navigator.storage.estimate();
     free = Math.max(0, (est.quota || 0) - (est.usage || 0));
   } catch (e) {}
-  const limit = Math.min(isFinite(free) ? free * 0.9 : 8e9, 8e9);
+  const limit = Math.min(isFinite(free) ? free * 0.5 : 1.5e9, 1.5e9);
 
   phBusy = true;
   phToast(`准备存 ${queue.length} 首…`, 0);
@@ -4096,12 +4087,41 @@ function makeLocalTrack(file) {
 }
 
 /* 导入手机文件：先写进手机存储（IndexedDB），再挂进列表 */
-async function addLocalFiles(files, { quiet = false } = {}) {
-  if (phBusy) { phToast('正在存上一批，稍等…'); return; }
-  const added = await phImport(files);
+/* 导入入口。默认两步：
+   1) 先把选中的歌接进列表、直接能播（零写入，不占空间、不会因为搬几 GB 数据把页面搞崩）
+   2) 再问要不要"存进手机"（离线可用）；存的时候按 1.5GB/批 + 剩余空间 50% 兜底
+   安卓上用 webkitdirectory 选大文件夹，真正致命的是持续写入，不是读取列表。 */
+async function addLocalFiles(files, { quiet = false, store } = {}) {
+  const audio = [...files].filter(f =>
+    /\.(mp3|wav|flac|m4a|ape|ogg|aac)$/i.test(f.name) || /^audio\//.test(f.type));
+  if (!audio.length) {
+    el.meta.textContent = '选中的文件里没有音频';
+    return 0;
+  }
+
+  const bytes = audio.reduce((n, f) => n + (f.size || 0), 0);
+  const gb = (bytes / 1073741824).toFixed(2);
+
+  let decideStore = store;
+  if (decideStore === undefined) {
+    decideStore = confirm(
+      `选到 ${audio.length} 首，共 ${gb} GB。\n\n` +
+      `点「确定」= 存进手机（离线可听，占空间）\n` +
+      `点「取消」= 只现在播放（关掉页面就没了，不占空间）`
+    );
+  }
+
+  if (!decideStore) {
+    // 会话内直接播放：只建 blob 链接，不写数据库
+    addSessionTracks(audio);
+    return 0;
+  }
+
+  if (phBusy) { phToast('正在存上一批，稍等…'); return 0; }
+  const added = await phImport(audio);
   if (!added) {
     if (phLib.list.length) el.meta.textContent = '这些歌已经在手机里了';
-    return;
+    return 0;
   }
 
   const known = new Set(state.tracks.map(t => t.fileName));
@@ -4120,8 +4140,33 @@ async function addLocalFiles(files, { quiet = false } = {}) {
   if (wasEmpty) el.viewport.scrollTop = 0;
   renderWindow(true);
 
-  if (wasEmpty && state.tracks.length) playIndex(0);
+  if (wasEmpty && state.tracks.length) playIndex(state.tracks.length - fresh.length);
   if (!quiet) queueLyricFetch(fresh);
+  return added;
+}
+
+/* 只在本次会话里播放：不写数据库，关掉页面就没了 */
+function addSessionTracks(audio) {
+  const known = new Set(state.tracks.map(t => t.fileName));
+  const fresh = [];
+  for (const f of audio) {
+    if (known.has(f.name)) continue;
+    known.add(f.name);
+    fresh.push(makeLocalTrack(f));       // 已有的：blob URL + local 标记
+  }
+  if (!fresh.length) { el.meta.textContent = '这些歌已经在列表里了'; return; }
+
+  const wasEmpty = state.tracks.length === 0;
+  state.tracks = state.tracks.concat(fresh);
+  state.allTracks = state.allTracks.concat(fresh);
+  document.body.classList.remove('no-tracks');
+  setTimeout(syncPlayerHeight, 0);
+  el.spacer.style.height = (state.tracks.length * ROW_H) + 'px';
+  el.empty.hidden = true;
+  el.meta.textContent = `${state.tracks.length} 首 · 本次播放 ${fresh.length} 首（未存手机）`;
+  if (wasEmpty) el.viewport.scrollTop = 0;
+  renderWindow(true);
+  if (wasEmpty) playIndex(0);
 }
 
 /* 重开页面时把手机里的歌装回列表 */
