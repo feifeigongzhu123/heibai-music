@@ -776,6 +776,8 @@ async function ddRefreshUrl(track) {
     if (local) { track.playUrl = local; return local; }
   }
   if (!dd.base) dd.base = restore('ddBase', '');
+  if (!dd.pass) dd.pass = restore('ddPass', '');
+  if (!dd.user) dd.user = restore('ddUser', 'admin');
   if (!dd.token) {
     const user = dd.user || restore('ddUser', 'admin');
     const pass = dd.pass || restore('ddPass', '');
@@ -792,6 +794,7 @@ async function ddRefreshUrl(track) {
   track.playUrl = url;
   track.rawUrl = data.raw_url || data.raw_url_template || '';
   track.ddSign = data.sign || '';
+  ddPushAuthToSw();          // 关键：页面刷新后 SW 里没有凭据，远程音频会 401
   return url;
 }
 
@@ -1117,6 +1120,31 @@ el.audio.addEventListener('error', () => {
     el.nowArtist.textContent = '正在重试（修复文件头）…';
     el.audio.src = plain + (plain.includes('?') ? '&' : '?') + 'fix=1';
     el.audio.play().catch(() => {});
+    return;
+  }
+
+  /* 远程曲目失败：换一条取法再试一次（清掉 SW 代理 + 重新签名 + 直接取字节），
+     还失败才跳过。很多“文件播放失败”其实是凭据/代理没就绪。 */
+  if (t && (t.davPath || /^dd:/.test(t.path || '')) && !t.retried) {
+    t.retried = true;
+    el.nowArtist.textContent = '正在换一种方式重试…';
+    (async () => {
+      try {
+        delete t.playUrl;
+        t.blobTried = false;
+        await ddRefreshUrl(t);            // 重新签名 + 同步 SW 凭据
+        if (!t.playUrl) throw new Error('没拿到地址');
+        await ddBlobPlayable(t);          // 直接取字节，绕开 SW 代理
+        el.audio.src = audioUrl(t);
+        await el.audio.play();
+        el.nowArtist.textContent = [t.artist, t.tag].filter(Boolean).join(' · ') || '—';
+        return;
+      } catch (e2) {
+        t.broken = true;
+        skipToNext(state.index, '读不到这个文件（' + ddErrText(e2) + '）');
+        return;
+      }
+    })();
     return;
   }
 
@@ -3618,13 +3646,20 @@ setInterval(() => {
     tip.textContent = '没有检测到麦克风声音：检查是否允许麦克风、或被别的应用占用';
   } else if (!voiceShow._gotResult) {
     tip.textContent = '麦克风有声音，但语音识别没返回结果（识别服务连不上时常见）——可直接在下面输入框打字';
+    if (!voiceMeter._nudged) {
+      voiceMeter._nudged = true;
+      const box = document.getElementById('voiceInput');
+      if (box) { try { box.focus(); } catch (e) {} }
+    }
   }
 }, 2500);
 
 function voiceBuildRec(continuous) {
   const rec = new SpeechRec();
   rec.lang = 'zh-CN';
-  rec.continuous = !!continuous;
+  /* 安卓 Chrome 上 continuous=true 经常“一直在听却永不出字”，
+     改成单次识别；常驻模式靠 onend 自动续听。 */
+  rec.continuous = false;
   rec.interimResults = true;
   rec.maxAlternatives = 1;
 
@@ -3687,6 +3722,11 @@ function voiceBuildRec(continuous) {
     } else {
       el.btnVoice.classList.remove('on');
       el.btnVoice.classList.remove('wake');
+      if (!voiceShow._gotResult) {
+        const box = document.getElementById('voiceInput');
+        voiceShow('没识别到语音', '识别服务可能连不上，直接在下面输入框打字，效果一样');
+        if (box) setTimeout(() => { try { box.focus(); } catch (e) {} }, 60);
+      }
     }
   };
 
@@ -5536,6 +5576,30 @@ function ambCtx() {
   return amb.ctx;
 }
 
+/* 安卓/iOS 只允许「用户手势那一刻」把 AudioContext 激活。
+   环境声生成要几秒，等生成完再 resume 已经错过手势，上下文会一直挂起 → 没声音。
+   所以在点击的同步路径里先建好并 resume。 */
+function ambUnlock() {
+  try {
+    const ctx = ambCtx();
+    if (ctx.state !== 'running') ctx.resume().catch(() => {});
+    // 用一个极短的静音源“顶”一下，部分机型靠这个才真正开始走时钟
+    const b = ctx.createBuffer(1, 1, ctx.sampleRate);
+    const src = ctx.createBufferSource();
+    src.buffer = b;
+    src.connect(ctx.destination);
+    src.start(0);
+  } catch (e) {}
+}
+
+/* 任何一次点按都顺手把上下文唤醒（用户可能先选了档位、后来才点屏幕） */
+document.addEventListener('pointerdown', () => {
+  if (amb.want && amb.want !== 'off') {
+    const ctx = ambCtx();
+    if (ctx.state !== 'running') ctx.resume().catch(() => {});
+  }
+}, { passive: true });
+
 /* 粉噪/棕噪填充 */
 function ambFillNoise(d, brown) {
   if (brown) {
@@ -5879,7 +5943,7 @@ async function ambEnsure() {
   const tip = document.getElementById('ambTip');
   try {
     const ctx = ambCtx();
-    if (ctx.state === 'suspended') await ctx.resume().catch(() => {});
+    if (ctx.state !== 'running') await ctx.resume().catch(() => {});
     const buf = await ambGetBuffer(want);
     if (!buf) throw new Error('没取到音频');
     if ((amb.want || 'off') !== want) return;      // 生成期间又切走了
@@ -5895,6 +5959,11 @@ async function ambEnsure() {
     amb.src = src;
     amb.out = out;
     amb.playingKind = want;
+
+    // 起播后仍是 suspended：等下一次点按自动恢复
+    if (ctx.state !== 'running') {
+      if (tip) tip.textContent = '已就绪，点一下屏幕任意处开始播放';
+    }
 
     if (tip) {
       tip.textContent = want === 'sea'
@@ -5936,6 +6005,7 @@ document.addEventListener('visibilitychange', () => {
   const pop = document.getElementById('ambPop');
   if (row && pop) {
     row.addEventListener('click', () => {
+      ambUnlock();
       pop.hidden = !pop.hidden;
       settingsOpen(false);
       ambSyncUI();
@@ -5948,7 +6018,9 @@ document.addEventListener('visibilitychange', () => {
   const seg = document.getElementById('ambSeg');
   if (seg) seg.addEventListener('click', (ev) => {
     const b = ev.target.closest('button');
-    if (b && b.dataset.amb) ambApply(b.dataset.amb);
+    if (!b || !b.dataset.amb) return;
+    ambUnlock();                    // 必须在手势里、且要在生成之前
+    ambApply(b.dataset.amb);
   });
 
   const vol = document.getElementById('ambVol');
