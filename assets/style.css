@@ -1356,3 +1356,35 @@ input, textarea, .settings input, .settings textarea, #diagText {
 }
 .settings-body { flex: 1 1 auto; }
 .lyrics-body { flex: 1 1 auto; }
+
+/* 网盘面板：整体限高 + 列表自己滚，否则只能看到第一个文件夹 */
+.dav-pop:not([hidden]) {
+  max-height: calc(100vh - var(--top-h) - var(--player-h) - 20px);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.dav-pop .dav-browse {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.dav-pop .dav-list {
+  flex: 1 1 auto;
+  min-height: 120px;
+  max-height: none;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+.dav-pop .out-tip { flex: none; }
+
+/* 音效面板：顶部不要超出屏幕（之前贴底撑高会被顶栏挡住） */
+.fx-pop:not([hidden]) {
+  top: calc(var(--top-h) + 8px);
+  bottom: auto;
+  max-height: calc(100vh - var(--top-h) - var(--player-h) - 24px);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}

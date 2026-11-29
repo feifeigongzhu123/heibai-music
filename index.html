@@ -7,9 +7,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>黑白音乐</title>
-<link rel="manifest" href="manifest.webmanifest?v=20261129143103">
+<link rel="manifest" href="manifest.webmanifest?v=20261129153554">
 <link rel="apple-touch-icon" href="assets/icon-180.png">
-<link rel="stylesheet" href="assets/style.css?v=20261129143103">
+<link rel="stylesheet" href="assets/style.css?v=20261129153554">
 </head>
 <body>
 <header class="topbar">
@@ -195,9 +195,6 @@
         <button class="set-row" data-act="wake">
           <span>语音唤醒</span><em id="wakeStat">关闭</em>
         </button>
-        <button class="set-row" data-act="out">
-          <span>输出设备</span><em>切到车载蓝牙等</em>
-        </button>
       </div>
 
       <div class="set-group">
@@ -206,6 +203,9 @@
           <span>音量 <b id="setVolVal">—</b></span>
           <input id="setVol" class="set-input" type="range" min="0" max="100" step="1" value="80">
         </div>
+        <button class="set-row" data-act="pink">
+          <span>粉噪声测试</span><em id="pinkStat">播放 / 停止</em>
+        </button>
         <div class="set-row static">
           <span>歌词字号</span>
           <div class="seg" id="lySizeSeg">
@@ -289,7 +289,6 @@
         <button id="davUp" class="text-btn">↑ 上一级</button>
         <span id="davPath">/</span>
         <button id="davAddAll" class="text-btn" style="margin-left:auto">整个文件夹加入列表</button>
-        <button id="ddFixProxy" class="text-btn">开启网盘转发</button>
       </div>
       <div class="dav-list" id="davList"></div>
     </div>
@@ -417,7 +416,6 @@
   <div class="fx-pop" id="fxPop" hidden>
     <div class="fx-head">
       <span>音效</span>
-      <label class="switch"><input type="checkbox" id="fxOn" checked><span>启用</span></label>
     </div>
 
     <div class="fx-presets" id="fxPresets"></div>
@@ -453,7 +451,7 @@
 <audio id="audio" preload="metadata" crossorigin="anonymous"></audio>
 <input id="filePicker" type="file" accept="audio/*,.mp3,.wav,.flac,.m4a,.ape,.ogg" multiple hidden>
   <input id="folderPicker" type="file" webkitdirectory directory multiple hidden>
-<script src="assets/fx-core.js?v=20261129143103"></script>
-<script src="assets/app.js?v=20261129143103"></script>
+<script src="assets/fx-core.js?v=20261129153554"></script>
+<script src="assets/app.js?v=20261129153554"></script>
 </body>
 </html>

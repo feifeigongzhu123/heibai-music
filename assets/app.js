@@ -987,6 +987,10 @@ function ensureAudible() {
 el.audio.addEventListener('play', () => {
   document.body.classList.add('playing');     // 图标由 CSS 切换，永远只显示一个
   markActive();
+  // 播放中暂停收音（避免把自己的音乐当成指令），暂停后再续上
+  if (voiceCfg.wake && voiceState.rec) {
+    try { voiceState.rec.stop(); } catch (e) {}
+  }
   syncTickerStart();
   ensureAudible();
   // 浏览器/系统休眠后 AudioContext 可能被挂起，表现为进度条在走但没声音
@@ -1004,6 +1008,12 @@ el.audio.addEventListener('play', () => {
 el.audio.addEventListener('pause', () => {
   document.body.classList.remove('playing');
   markActive();
+  if (voiceCfg.wake && !voiceState.rec && !voiceState.listening) {
+    setTimeout(() => {
+      if (!voiceCfg.wake || !el.audio.paused) return;
+      try { voiceState.rec = voiceBuildRec(true); voiceState.rec.start(); } catch (e) {}
+    }, 300);
+  }
   syncTickerStop();
 });
 el.audio.addEventListener('loadedmetadata', () => {
@@ -1933,7 +1943,7 @@ function renderFxUI(skipPresets) {
       : (fx.state.custom ? '微调中，点“复位”还原' : '已解锁，可拖动滑杆');
   }
 
-  el.fxOn.checked = !!fx.state.on;
+  if (el.fxOn) el.fxOn.checked = !!fx.state.on;
 }
 
 /* ---------- 歌词 / 音效 事件 ---------- */
@@ -2032,7 +2042,7 @@ document.addEventListener('pointerdown', ev => {
   el.btnFx.classList.remove('on');
 });
 
-el.fxOn.addEventListener('change', () => {
+if (el.fxOn) el.fxOn.addEventListener('change', () => {
   fx.state.on = el.fxOn.checked;
   applyFx();
   saveFx();
@@ -3292,6 +3302,8 @@ function voiceOnce(text) {
 function voiceHandleTranscript(text, isFinal) {
   const t = (text || '').trim();
   if (!t) return;
+  // 音乐在播时不响应（用户要求：唤醒词与指令只在暂停时有效）
+  if (!el.audio.paused) return;
 
   if (!voiceCfg.wake) {
     if (isFinal) voiceOnce(t);
@@ -3397,10 +3409,37 @@ function voiceBuildRec(continuous) {
   return rec;
 }
 
-function startWake() {
+/* 先真正申请一次麦克风：Chrome 里语音识别只会静默失败，
+   这里主动 getUserMedia，能弹出授权框、也能拿到具体错误。 */
+async function ensureMic() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return { ok: false, err: '这个浏览器没有麦克风接口' };
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    stream.getTracks().forEach(t => t.stop());      // 只要权限，不要占用
+    return { ok: true };
+  } catch (e) {
+    const name = (e && e.name) || '';
+    const msg = name === 'NotAllowedError' ? '麦克风被拒绝了（在浏览器设置里允许这个网站用麦克风）'
+      : name === 'NotFoundError' ? '没找到麦克风'
+      : name === 'NotReadableError' ? '麦克风被其他应用占用'
+      : (e && e.message) || '麦克风不可用';
+    return { ok: false, err: msg };
+  }
+}
+
+async function startWake() {
   if (!SpeechRec) {
     voiceShow('这个浏览器不支持语音识别', '请用 Chrome 或 Edge 打开，并允许麦克风');
     if (el.voiceWake) el.voiceWake.checked = false;
+    renderWakeStat && renderWakeStat();
+    return;
+  }
+  const mic = await ensureMic();
+  if (!mic.ok) {
+    voiceShow('麦克风用不了', mic.err);
+    if (el.voiceWake) el.voiceWake.checked = false;
+    voiceCfg.wake = false;
+    renderWakeStat && renderWakeStat();
     return;
   }
   voiceCfg.wake = true;
@@ -3429,9 +3468,14 @@ function stopWake() {
   if (el.voiceWake) el.voiceWake.checked = false;
 }
 
-function voiceStart() {
+async function voiceStart() {
   if (!SpeechRec) {
     voiceShow('这个浏览器不支持语音识别', '请用 Chrome 或 Edge 打开，并允许麦克风');
+    return;
+  }
+  const mic = await ensureMic();
+  if (!mic.ok) {
+    voiceShow('麦克风用不了', mic.err);
     return;
   }
   if (voiceCfg.wake) {          // 常驻唤醒时，点按钮等于「现在就说」
@@ -4857,6 +4901,51 @@ function davSetMode(mode) {
   davEl('davClose').addEventListener('click', () => { dav.pop.hidden = true; });
   const proxyBtn = davEl('ddFixProxy');
   if (proxyBtn) proxyBtn.addEventListener('click', ddEnableProxy);
+
+/* 粉噪声测试：直接走一条最简链路出声，用来听车机/系统的实际表现 */
+const pinkState = { ctx: null, src: null, gain: null };
+
+function pinkToggle() {
+  const stat = document.getElementById('pinkStat');
+  if (pinkState.src) {
+    try { pinkState.src.stop(); } catch (e) {}
+    try { pinkState.ctx.close(); } catch (e) {}
+    pinkState.ctx = pinkState.src = pinkState.gain = null;
+    if (stat) stat.textContent = '播放 / 停止';
+    return;
+  }
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  const ctx = new Ctx();
+  pinkState.ctx = ctx;
+  const rate = ctx.sampleRate;
+  const len = Math.floor(rate * 5);
+  const buf = ctx.createBuffer(1, len, rate);
+  const d = buf.getChannelData(0);
+  // 粉噪（Voss-McCartney）
+  let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+  for (let i = 0; i < len; i++) {
+    const w = Math.random() * 2 - 1;
+    b0 = 0.99886 * b0 + w * 0.0555179; b1 = 0.99332 * b1 + w * 0.0750759;
+    b2 = 0.96900 * b2 + w * 0.1538520; b3 = 0.86650 * b3 + w * 0.3104856;
+    b4 = 0.55000 * b4 + w * 0.5329522; b5 = -0.7616 * b5 - w * 0.0168980;
+    d[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362) * 0.08;
+    b6 = w * 0.115926;
+  }
+  const src = ctx.createBufferSource();
+  src.buffer = buf;
+  src.loop = true;
+  const g = ctx.createGain();
+  g.gain.value = Math.max(0.05, state.volume);
+  src.connect(g).connect(ctx.destination);
+  src.start();
+  pinkState.src = src;
+  pinkState.gain = g;
+  if (stat) stat.textContent = '播放中 · 点一下停止';
+}
+
+document.querySelectorAll('[data-act="pink"]').forEach(b => {
+  b.addEventListener('click', pinkToggle);
+});
 
 /* 语音唤醒开关：设置里一行就能开/关，不用先点语音按钮 */
 function renderWakeStat() {
