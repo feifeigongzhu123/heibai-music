@@ -7215,24 +7215,6 @@ function davSetMode(mode) {
   davSetMode('direct');
 })();
 
-(() => {
-  dav.pop = davEl('davPop');
-  const btnDav = davEl('btnDav');
-  if (!dav.pop || !btnDav) return;
-
-  btnDav.addEventListener('click', () => {
-    dav.pop.hidden = !dav.pop.hidden;
-    btnDav.classList.toggle('on', !dav.pop.hidden);
-    if (!dav.pop.hidden) {
-      el.fxPop.hidden = true;
-      // 手机直连：无需加载电脑端连接列表
-    }
-  });
-
-  davEl('davClose').addEventListener('click', () => { dav.pop.hidden = true; });
-  const proxyBtn = davEl('ddFixProxy');
-  if (proxyBtn) proxyBtn.addEventListener('click', ddEnableProxy);
-
 /* ---------- 背景音（环境声，实时合成） ----------
    目的：用稳定的掩蔽声盖住胎噪/风噪。全部用 Web Audio 生成，不占流量。
    sea 海浪 / rain 下雨 / whale 鲸鱼 / wind 风声 / cabin 车厢低频轰鸣 */
@@ -7455,6 +7437,24 @@ function ambApply(kind) {
     });
   }
 })();
+
+(() => {
+  dav.pop = davEl('davPop');
+  const btnDav = davEl('btnDav');
+  if (!dav.pop || !btnDav) return;
+
+  btnDav.addEventListener('click', () => {
+    dav.pop.hidden = !dav.pop.hidden;
+    btnDav.classList.toggle('on', !dav.pop.hidden);
+    if (!dav.pop.hidden) {
+      el.fxPop.hidden = true;
+      // 手机直连：无需加载电脑端连接列表
+    }
+  });
+
+  davEl('davClose').addEventListener('click', () => { dav.pop.hidden = true; });
+  const proxyBtn = davEl('ddFixProxy');
+  if (proxyBtn) proxyBtn.addEventListener('click', ddEnableProxy);
 
 /* 语音唤醒开关：设置里一行就能开/关，不用先点语音按钮 */
 function renderWakeStat() {
