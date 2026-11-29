@@ -8,15 +8,15 @@
 
    改代码后把 VERSION 加一，旧缓存会在 activate 时清掉。 */
 
-const VERSION = 'heibai-20261129114104';
+const VERSION = 'heibai-20261129114210';
 
 const SHELL = [
   './',
   'index.html',
-  'manifest.webmanifest?v=20261129114104',
-  'assets/style.css?v=20261129114104',
-  'assets/fx-core.js?v=20261129114104',
-  'assets/app.js?v=20261129114104',
+  'manifest.webmanifest?v=20261129114210',
+  'assets/style.css?v=20261129114210',
+  'assets/fx-core.js?v=20261129114210',
+  'assets/app.js?v=20261129114210',
   'assets/icon-192.png',
 ];
 
@@ -57,14 +57,22 @@ async function proxyStream(req) {
   const range = req.headers.get('range');
   if (range) headers.Range = range;
 
+  const auth = ddBasic ? { Authorization: ddBasic } : {};
   let upstream;
   try {
     upstream = await fetch(target, { headers, redirect: 'follow' });
+    // 有的服务会回 206 却不给 Content-Range，这种响应浏览器（尤其 <audio>）视为非法。
+    // 遇到就丢掉 Range 重新取整段，用 200 返回，至少能边下边播。
+    if (range && upstream.status === 206 && !upstream.headers.get('content-range')) {
+      try { upstream.body && upstream.body.cancel && upstream.body.cancel(); } catch (e) {}
+      upstream = await fetch(target, { headers: auth, redirect: 'follow' });
+    }
   } catch (e) {
     return new Response('upstream failed', { status: 502 });
   }
 
   const out = new Headers();
+  const status = (upstream.status === 206 && !upstream.headers.get('content-range')) ? 200 : upstream.status;
   const ct = upstream.headers.get('content-type');
   if (ct) out.set('Content-Type', ct);
   const cr = upstream.headers.get('content-range');
@@ -74,7 +82,7 @@ async function proxyStream(req) {
   out.set('Accept-Ranges', 'bytes');
   out.set('Cache-Control', 'no-store');
 
-  return new Response(upstream.body, { status: upstream.status, headers: out });
+  return new Response(upstream.body, { status, headers: out });
 }
 
 self.addEventListener('fetch', (ev) => {
