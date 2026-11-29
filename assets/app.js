@@ -4661,7 +4661,7 @@ async function ddConnect() {
 /* 递归列出一个目录下的所有音频：只拿“名字 + 路径 + 大小”，
    播放时再按需签名拉流，不复制文件。 */
 async function ddListAll(dirPath, out = [], depth = 0, skipped = []) {
-  if (depth > 8 || out.length > 8000) return out;
+  if (depth > 12 || out.length > 30000) return out;
   let page = 1;
   for (;;) {
     let content;
@@ -4686,11 +4686,136 @@ async function ddListAll(dirPath, out = [], depth = 0, skipped = []) {
     }
     if (content.length < 500) break;
     page++;
-    if (page > 8) break;
+    if (page > 40) break;                 // 单目录最多 2 万条，不再被 4000 截断
     await new Promise(r => setTimeout(r, 0));
   }
   return out;
 }
+
+/* ---------- 按歌单加载 ----------
+   歌单只提供“歌名/文件名”，真正的文件在网盘里。做法：
+   先把当前网盘目录递归列一遍当索引，再逐条按文件名匹配。 */
+function plNorm(str) {
+  return String(str || '')
+    .toLowerCase()
+    .replace(/\.[a-z0-9]{1,5}$/i, '')      // 去扩展名
+    .replace(/[\s\u3000]+/g, '')          // 去空格
+    .replace(/[（(\[【].*?[)）\]】]/g, '') // 去括号备注
+    .replace(/[^0-9a-z\u4e00-\u9fa5]/g, '');
+}
+
+function plParse(text) {
+  const out = [];
+  for (const raw of String(text || '').split(/\r?\n/)) {
+    let line = raw.trim();
+    if (!line || line.startsWith('#')) continue;
+    // csv：取第一列
+    if (line.includes(',')) line = line.split(',')[0].trim().replace(/^"|"$/g, '');
+    if (!line) continue;
+    const base = line.split('/').pop().trim();
+    if (!base) continue;
+    out.push(base);
+  }
+  return out;
+}
+
+async function plLoad() {
+  const stat = document.getElementById('plStat');
+  const setStat = (t) => { if (stat) stat.textContent = t; };
+
+  if (!dd.token) { setStat('先连接网盘'); return; }
+  const names = plParse(document.getElementById('plText').value);
+  if (!names.length) { setStat('歌单是空的'); return; }
+
+  const dir = dav.dir || '/';
+  setStat('正在建立索引（' + dir + '）…');
+  const skipped = [];
+  let items = [];
+  try {
+    items = await ddListAll(dir, [], 0, skipped);
+  } catch (e) {
+    setStat('索引失败：' + ddErrText(e));
+    return;
+  }
+  if (!items.length) { setStat('这个目录里没有音频'); return; }
+
+  setStat('索引 ' + items.length + ' 首，开始匹配 ' + names.length + ' 条…');
+
+  // 索引：归一化文件名 → 条目
+  const index = new Map();
+  for (const it of items) {
+    const key = plNorm(it.name);
+    if (!index.has(key)) index.set(key, it);
+  }
+
+  const have = new Set(state.tracks.map(t => t.davPath).filter(Boolean));
+  const fresh = [];
+  let miss = 0;
+  for (const name of names) {
+    const key = plNorm(name);
+    let hit = index.get(key);
+    if (!hit) {
+      // 退一步：包含匹配（歌单里带歌手、网盘里没有）
+      for (const [k, v] of index) {
+        if (k.includes(key) || key.includes(k)) { hit = v; break; }
+      }
+    }
+    if (!hit) { miss++; continue; }
+    if (have.has(hit.path)) continue;
+    have.add(hit.path);
+    const [artist0, title0] = splitArtistTitle(hit.name.replace(/\.[^.]+$/, ''));
+    fresh.push({
+      artist: artist0, title: title0, tag: '', format: (hit.name.split('.').pop() || '').toUpperCase(),
+      sizeMB: Math.round(hit.size / 1e5) / 10, cat: '网盘', source: '歌单',
+      path: 'dd:' + hit.path, davPath: hit.path, remote: true,
+    });
+  }
+
+  if (!fresh.length) { setStat('没匹配到（歌单 ' + names.length + ' 条，未命中 ' + miss + ' 条）'); return; }
+
+  state.tracks = state.tracks.concat(fresh);
+  state.allTracks = state.allTracks.concat(fresh);
+  document.body.classList.remove('no-tracks');
+  setTimeout(syncPlayerHeight, 0);
+  el.spacer.style.height = (state.tracks.length * ROW_H) + 'px';
+  el.empty.hidden = true;
+  el.meta.textContent = state.tracks.length + ' 首 · 歌单加入 ' + fresh.length + ' 首';
+  renderWindow(true);
+
+  setStat('加入 ' + fresh.length + ' 首，未匹配 ' + miss + ' 条'
+    + (skipped.length ? '，跳过 ' + skipped.length + ' 个无权限目录' : ''));
+}
+
+(() => {
+  const row = document.querySelector('[data-act="plload"]');
+  const pop = document.getElementById('plPop');
+  if (!row || !pop) return;
+  row.addEventListener('click', () => {
+    pop.hidden = false;
+    pop.removeAttribute('hidden');
+    settingsOpen(false);
+  });
+  const close = document.getElementById('plClose');
+  if (close) close.addEventListener('click', () => { pop.hidden = true; });
+
+  const file = document.getElementById('plFile');
+  if (file) file.addEventListener('change', async () => {
+    const f = file.files && file.files[0];
+    if (!f) return;
+    try {
+      const buf = await f.arrayBuffer();
+      document.getElementById('plText').value = decodeLrcBytes(buf);
+      document.getElementById('plStat').textContent = '已读入 ' + f.name;
+    } catch (e) {
+      document.getElementById('plStat').textContent = '读取失败';
+    }
+  });
+
+  const go = document.getElementById('plGo');
+  if (go) go.addEventListener('click', () => { plLoad().catch(e => {
+    document.getElementById('plStat').textContent = '出错：' + (e.message || e);
+  }); });
+})();
 
 /* 把当前网盘目录里所有歌加进列表（不下载、不占空间） */
 async function ddAddFolder() {
@@ -4724,8 +4849,8 @@ async function ddAddFolder() {
     el.empty.hidden = true;
     el.meta.textContent = state.tracks.length + ' 首 · 本次加入 ' + fresh.length + ' 首';
     renderWindow(true);
-    phToast('已加入 ' + fresh.length + ' 首（播放时按需加载）'
-      + (skipped.length ? '\n跳过 ' + skipped.length + ' 个无权限目录' : ''), 1, 2400);
+    phToast('扫到 ' + items.length + ' 首，新增 ' + fresh.length + ' 首'
+      + (skipped.length ? '（跳过 ' + skipped.length + ' 个无权限目录）' : ''), 1, 2600);
 
     // 收起网盘面板；如果当前没在播，直接把第一首新歌播起来，顺便验证链路
     const dp = document.getElementById('davPop');
