@@ -890,6 +890,9 @@ function setVolume(v) {
   state.volume = Math.min(1, Math.max(0, v));
   // 音量曲线：前半段变化慢一点，靠后的部分更接近满音量，听着更响
   el.audio.volume = Math.pow(state.volume, 0.65);
+  if (typeof window.__syncVolUI === 'function' && document.getElementById('setVol') !== document.activeElement) {
+    try { window.__syncVolUI(); } catch (e) {}
+  }
   el.volFill.style.width = (state.volume * 100) + '%';
   save('volume', state.volume);
 }
@@ -935,6 +938,30 @@ el.rows.addEventListener('click', ev => {
 el.btnPlay.addEventListener('click', togglePlay);
 el.btnPrev.addEventListener('click', () => playIndex(nextIndex(-1)));
 el.btnNext.addEventListener('click', () => playIndex(nextIndex(1)));
+
+/* 底部语音键：点一下开始听，常驻唤醒时等于「现在就说」 */
+(() => {
+  const vb = document.getElementById('btnVoiceBar');
+  if (!vb) return;
+  vb.addEventListener('click', () => voiceStart());
+})();
+
+/* 设置里的音量滑杆 */
+(() => {
+  const box = document.getElementById('setVol');
+  const lab = document.getElementById('setVolVal');
+  if (!box) return;
+  const sync = () => {
+    box.value = String(Math.round(state.volume * 100));
+    if (lab) lab.textContent = Math.round(state.volume * 100) + '%';
+  };
+  box.addEventListener('input', () => {
+    setVolume(Number(box.value) / 100);
+    if (lab) lab.textContent = box.value + '%';
+  });
+  sync();
+  window.__syncVolUI = sync;
+})();
 
 el.btnMode.addEventListener('click', () => {
   const order = ['order', 'single', 'shuffle'];
@@ -3408,8 +3435,8 @@ if (el.btnVoice) {
 if (el.voiceWake) {
   el.voiceWake.addEventListener('change', () => {
     if (el.voiceWake.checked) startWake();
-    renderWakeStat();
     else stopWake();
+    renderWakeStat();
   });
   // 不自动恢复常驻监听：麦克风必须由用户手势开启，自动启动会被浏览器拒绝
   if (el.voiceWake) el.voiceWake.checked = false;

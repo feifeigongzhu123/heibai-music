@@ -7,9 +7,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>黑白音乐</title>
-<link rel="manifest" href="manifest.webmanifest?v=20261129122247">
+<link rel="manifest" href="manifest.webmanifest?v=20261129123440">
 <link rel="apple-touch-icon" href="assets/icon-180.png">
-<link rel="stylesheet" href="assets/style.css?v=20261129122247">
+<link rel="stylesheet" href="assets/style.css?v=20261129123440">
 </head>
 <body>
 <header class="topbar">
@@ -117,7 +117,8 @@
     <button id="btnLyrics" class="text-btn" title="歌词（也可以左右滑动切换）">歌词</button>
     <button id="btnSettings" class="text-btn" title="设置">设置</button>
     <button id="btnMode" class="mode" title="播放模式">顺序播放</button>
-    <div class="volume" title="音量">
+    <button id="btnVoiceBar" class="text-btn voice-btn" title="语音点歌">语音</button>
+    <div class="volume" id="volWrap" hidden>
       <svg viewBox="0 0 24 24" class="vicon"><path d="M4 9h3l4-4v14l-4-4H4z"/></svg>
       <div class="bar small" id="volBar"><div class="bar-fill" id="volFill"></div></div>
     </div>
@@ -203,6 +204,10 @@
 
       <div class="set-group">
         <div class="set-title">显示</div>
+        <div class="set-row static" style="flex-direction:column;align-items:stretch;gap:8px">
+          <span>音量 <b id="setVolVal">—</b></span>
+          <input id="setVol" class="set-input" type="range" min="0" max="100" step="1" value="80">
+        </div>
         <div class="set-row static">
           <span>歌词字号</span>
           <div class="seg" id="lySizeSeg">
@@ -450,7 +455,7 @@
 <audio id="audio" preload="metadata" crossorigin="anonymous"></audio>
 <input id="filePicker" type="file" accept="audio/*,.mp3,.wav,.flac,.m4a,.ape,.ogg" multiple hidden>
   <input id="folderPicker" type="file" webkitdirectory directory multiple hidden>
-<script src="assets/fx-core.js?v=20261129122247"></script>
-<script src="assets/app.js?v=20261129122247"></script>
+<script src="assets/fx-core.js?v=20261129123440"></script>
+<script src="assets/app.js?v=20261129123440"></script>
 </body>
 </html>
