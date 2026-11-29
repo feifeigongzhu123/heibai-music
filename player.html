@@ -2302,7 +2302,7 @@ async function ddCacheDownload(track) {
   if (await phGet('cache', track.davPath).catch(() => null)) return;      // 已有
   const res = await ddApi('/api/fs/get', { path: track.davPath, password: '' }, true);
   const data = res.data || {};
-  const url = data.raw_url || data.raw_url_template;
+  const url = ddPickUrl(dd.base, track.davPath, data);
   if (!url) throw new Error('没拿到下载地址');
   const size = data.size || 0;
   const block = ddCacheCanAdd(size);
@@ -2826,7 +2826,7 @@ async function ddRefreshUrl(track) {
     dd.pass = pass;
   }
   const res = await ddApi('/api/fs/get', { path: track.davPath, password: '' }, true);
-  const url = (res.data || {}).raw_url || (res.data || {}).raw_url_template;
+  const url = ddPickUrl(dd.base, track.davPath, res.data || {});
   if (!url) throw new Error('网盘没有给出播放地址');
   track.playUrl = url;
   return url;
@@ -3427,7 +3427,7 @@ const ddCacheLrc = new Map();
 async function ddSidecarLrc(davPath) {
   const lrcPath = davPath.replace(/\.[^./]+$/, '.lrc');
   const res = await ddApi('/api/fs/get', { path: lrcPath, password: '' }, true);
-  const url = (res.data || {}).raw_url;
+  const url = ddPickUrl(dd.base, lrcPath, res.data || {});
   if (!url) return '';
   const r = await ddFetch(url, { method: 'GET' }, 20000);
   if (!r.ok) return '';
@@ -6182,6 +6182,29 @@ async function ddApi(path, body, needToken, base) {
     throw new Error(json.message || ('HTTP ' + res.status));
   }
   return json;
+}
+
+/* 把 /api/fs/get 的结果变成“浏览器能直接用”的地址。
+   阿里云/百度给的是自家 CDN 直链（往往没有 CORS），播放器要开音效就得走 CORS，
+   所以只要发现是外部域名，就改用 Alist 自己的 /p/<path>?sign= 转发地址。 */
+function ddPickUrl(base, davPath, data) {
+  const root = (base || dd.base || '').replace(/\/+$/, '');
+  const raw = data.raw_url || data.raw_url_template || '';
+  const sign = data.sign || '';
+
+  const encoded = String(davPath || '')
+    .split('/').map(seg => encodeURIComponent(seg)).join('/');
+  const proxied = sign ? (root + '/p' + encoded + '?sign=' + encodeURIComponent(sign)) : '';
+
+  if (!raw) return proxied;
+  if (!proxied) return raw;
+
+  let external = false;
+  try {
+    external = new URL(raw, root).host !== new URL(root).host;
+  } catch (e) {}
+  if (external || data.web_proxy) return proxied;
+  return raw;
 }
 
 /* 探测一个地址上是不是 Alist/OpenList */
