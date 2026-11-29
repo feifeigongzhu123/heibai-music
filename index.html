@@ -7,9 +7,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>黑白音乐</title>
-<link rel="manifest" href="manifest.webmanifest?v=20261129162940">
+<link rel="manifest" href="manifest.webmanifest?v=20261129220517">
 <link rel="apple-touch-icon" href="assets/icon-180.png">
-<link rel="stylesheet" href="assets/style.css?v=20261129162940">
+<link rel="stylesheet" href="assets/style.css?v=20261129220517">
 </head>
 <body>
 <header class="topbar">
@@ -350,7 +350,10 @@
       <input type="range" id="ambVol" min="0" max="100" value="25">
       <span class="val" id="ambVolVal">25%</span>
     </div>
-    <p class="out-tip" id="ambTip">推荐：高速优先「海浪」，市区优先「下雨」或「车厢」。</p>
+    <p class="out-tip" id="ambTip">
+      「海浪」用的是《有光的地方》前 10 秒的真实录音（取自你的网盘，自动缓存）；
+      其余几档按真实质感重新做过。高速推荐「海浪 / 车厢」，市区推荐「下雨」。
+    </p>
   </div>
 
   <div class="import-pop" id="importPop" hidden>
@@ -493,7 +496,7 @@
 <audio id="audio" preload="metadata" crossorigin="anonymous"></audio>
 <input id="filePicker" type="file" accept="audio/*,.mp3,.wav,.flac,.m4a,.ape,.ogg" multiple hidden>
   <input id="folderPicker" type="file" webkitdirectory directory multiple hidden>
-<script src="assets/fx-core.js?v=20261129162940"></script>
-<script src="assets/app.js?v=20261129162940"></script>
+<script src="assets/fx-core.js?v=20261129220517"></script>
+<script src="assets/app.js?v=20261129220517"></script>
 </body>
 </html>

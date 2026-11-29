@@ -1741,7 +1741,10 @@ input, textarea, .settings input, .settings textarea, #diagText {
       <input type="range" id="ambVol" min="0" max="100" value="25">
       <span class="val" id="ambVolVal">25%</span>
     </div>
-    <p class="out-tip" id="ambTip">推荐：高速优先「海浪」，市区优先「下雨」或「车厢」。</p>
+    <p class="out-tip" id="ambTip">
+      「海浪」用的是《有光的地方》前 10 秒的真实录音（取自你的网盘，自动缓存）；
+      其余几档按真实质感重新做过。高速推荐「海浪 / 车厢」，市区推荐「下雨」。
+    </p>
   </div>
 
   <div class="import-pop" id="importPop" hidden>
@@ -2292,7 +2295,7 @@ function fmtTime(sec) {
    songs 存音频 Blob，lyrics 存同名 .lrc 文本，索引存 localStorage。 */
 const PH_DB = 'heibai-phone';
 
-const PH_VER = 2;
+const PH_VER = 3;
 
 function phOpen() {
   return new Promise((resolve, reject) => {
@@ -2303,6 +2306,8 @@ function phOpen() {
       if (!db.objectStoreNames.contains('lyrics')) db.createObjectStore('lyrics');
       // 网盘歌曲缓存：key = 网盘里的路径，value = {blob, name, size, title, artist, at}
       if (!db.objectStoreNames.contains('cache')) db.createObjectStore('cache');
+      // 背景音取样（海浪 10 秒等）
+      if (!db.objectStoreNames.contains('amb')) db.createObjectStore('amb');
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -4437,6 +4442,9 @@ loadTracks().then(async () => {
   ddCacheLoadStats().then(renderCacheStat);
   // 先接回手机里存的歌（没有服务端也能用）
   await restorePhoneLib();
+  // 恢复上次加入的网盘曲库（只记路径），并静默重连
+  await restoreRemoteLib();
+  ddAutoConnect();
 
   // 把上次扫描到的目录曲目接回来（服务端记着扫描根，abs 播放仍可用）
   const savedScan = restore('scanned', []);
@@ -4570,6 +4578,60 @@ function addSessionTracks(audio) {
   if (wasEmpty) el.viewport.scrollTop = 0;
   renderWindow(true);
   if (wasEmpty) playIndex(0);
+}
+
+/* ---------- 网盘曲库记忆 ----------
+   只记“网盘里的路径 + 显示信息”，音频仍然按需拉流，不占空间。
+   这样加入过一次，下次打开就在列表里，不用重新连、重新选目录。 */
+const REMOTE_KEY = 'remoteLib';
+
+function saveRemoteLib() {
+  const list = state.tracks
+    .filter(t => t.davPath)
+    .slice(0, 20000)
+    .map(t => ({
+      davPath: t.davPath, title: t.title || '', artist: t.artist || '',
+      sizeMB: t.sizeMB || 0, format: t.format || '',
+    }));
+  save(REMOTE_KEY, list);
+}
+
+async function restoreRemoteLib() {
+  const list = restore(REMOTE_KEY, []);
+  if (!Array.isArray(list) || !list.length) return 0;
+  const have = new Set(state.tracks.map(t => t.davPath).filter(Boolean));
+  const add = list
+    .filter(x => x && x.davPath && !have.has(x.davPath))
+    .map(x => ({
+      artist: x.artist || '', title: x.title || '', tag: '', format: x.format || '',
+      sizeMB: x.sizeMB || 0, cat: '网盘', source: '网盘',
+      path: 'dd:' + x.davPath, davPath: x.davPath, remote: true,
+    }));
+  if (!add.length) return 0;
+  state.tracks = state.tracks.concat(add);
+  state.allTracks = state.allTracks.concat(add);
+  document.body.classList.remove('no-tracks');
+  el.spacer.style.height = (state.tracks.length * ROW_H) + 'px';
+  el.empty.hidden = true;
+  renderWindow(true);
+  return add.length;
+}
+
+/* 启动时静默重连（用上次保存的地址/账号），失效就等用户手动连 */
+async function ddAutoConnect() {
+  const base = restore('ddBase', '');
+  const user = restore('ddUser', 'admin');
+  const pass = restore('ddPass', '');
+  if (!base || !pass) return false;
+  dd.base = base;
+  try {
+    const res = await ddApi('/api/auth/login', { username: user, password: pass }, false, base);
+    dd.token = (res.data || {}).token || '';
+    dd.user = user;
+    dd.pass = pass;
+    if (dd.token) { ddPushAuthToSw(); return true; }
+  } catch (e) { /* 忽略 */ }
+  return false;
 }
 
 /* 重开页面时把手机里的歌装回列表 */
@@ -6987,6 +7049,7 @@ async function plLoad() {
   el.empty.hidden = true;
   el.meta.textContent = state.tracks.length + ' 首 · 歌单加入 ' + fresh.length + ' 首';
   renderWindow(true);
+  saveRemoteLib();
 
   setStat('加入 ' + fresh.length + ' 首，未匹配 ' + miss + ' 条'
     + (skipped.length ? '，跳过 ' + skipped.length + ' 个无权限目录' : ''));
@@ -7055,6 +7118,7 @@ async function ddAddFolder() {
     el.empty.hidden = true;
     el.meta.textContent = state.tracks.length + ' 首 · 本次加入 ' + fresh.length + ' 首';
     renderWindow(true);
+    saveRemoteLib();
     phToast('扫到 ' + items.length + ' 首，新增 ' + fresh.length + ' 首'
       + (skipped.length ? '（跳过 ' + skipped.length + ' 个无权限目录）' : ''), 1, 2600);
 
@@ -7215,10 +7279,13 @@ function davSetMode(mode) {
   davSetMode('direct');
 })();
 
-/* ---------- 背景音（环境声，实时合成） ----------
-   目的：用稳定的掩蔽声盖住胎噪/风噪。全部用 Web Audio 生成，不占流量。
-   sea 海浪 / rain 下雨 / whale 鲸鱼 / wind 风声 / cabin 车厢低频轰鸣 */
-const amb = { kind: 'off', vol: 0.25, ctx: null, out: null, parts: [] };
+/* ---------- 背景音（环境声） ----------
+   质量优先：
+   · 海浪 = 真实录音取样（默认取《有光的地方》前 10 秒，循环播放）
+   · 其余几档用 OfflineAudioContext 一次性渲染成带纹理的长缓冲（雨滴颗粒、
+     阵风扫频、鲸叫滑音、车厢闷响），再循环播，比实时滤白噪真实得多。
+   全部本地生成/取样，不占流量。 */
+const amb = { kind: 'off', vol: 0.25, ctx: null, out: null, src: null, bufs: {}, busy: false };
 
 function ambCtx() {
   if (fx.ctx) return fx.ctx;
@@ -7229,173 +7296,354 @@ function ambCtx() {
   return amb.ctx;
 }
 
-function noiseBuffer(ctx, seconds, brown) {
-  const rate = ctx.sampleRate;
-  const len = Math.floor(rate * seconds);
-  const buf = ctx.createBuffer(1, len, rate);
-  const d = buf.getChannelData(0);
+/* 粉噪/棕噪填充 */
+function ambFillNoise(d, brown) {
   if (brown) {
     let last = 0;
-    for (let i = 0; i < len; i++) {
+    for (let i = 0; i < d.length; i++) {
       const w = Math.random() * 2 - 1;
       last = (last + 0.02 * w) / 1.02;
-      d[i] = last * 3.5;
+      d[i] = last * 3.2;
     }
-  } else {
-    let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
-    for (let i = 0; i < len; i++) {
-      const w = Math.random() * 2 - 1;
-      b0 = 0.99886 * b0 + w * 0.0555179; b1 = 0.99332 * b1 + w * 0.0750759;
-      b2 = 0.96900 * b2 + w * 0.1538520; b3 = 0.86650 * b3 + w * 0.3104856;
-      b4 = 0.55000 * b4 + w * 0.5329522; b5 = -0.7616 * b5 - w * 0.0168980;
-      d[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362) * 0.12;
-      b6 = w * 0.115926;
-    }
+    return;
   }
-  return buf;
+  let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+  for (let i = 0; i < d.length; i++) {
+    const w = Math.random() * 2 - 1;
+    b0 = 0.99886 * b0 + w * 0.0555179; b1 = 0.99332 * b1 + w * 0.0750759;
+    b2 = 0.96900 * b2 + w * 0.1538520; b3 = 0.86650 * b3 + w * 0.3104856;
+    b4 = 0.55000 * b4 + w * 0.5329522; b5 = -0.7616 * b5 - w * 0.0168980;
+    d[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362) * 0.11;
+    b6 = w * 0.115926;
+  }
 }
 
-function ambStop() {
-  for (const p of amb.parts) {
-    try { p.stop && p.stop(); } catch (e) {}
-    try { p.disconnect && p.disconnect(); } catch (e) {}
+/* 把一段 AudioBuffer 编码成 16bit WAV（用于缓存到 IndexedDB） */
+function ambEncodeWav(buf) {
+  const ch = Math.min(2, buf.numberOfChannels);
+  const len = buf.length;
+  const rate = buf.sampleRate;
+  const dataLen = len * ch * 2;
+  const out = new ArrayBuffer(44 + dataLen);
+  const v = new DataView(out);
+  const wr = (o, str) => { for (let i = 0; i < str.length; i++) v.setUint8(o + i, str.charCodeAt(i)); };
+  wr(0, 'RIFF'); v.setUint32(4, 36 + dataLen, true); wr(8, 'WAVE');
+  wr(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true);
+  v.setUint16(22, ch, true); v.setUint32(24, rate, true);
+  v.setUint32(28, rate * ch * 2, true); v.setUint16(32, ch * 2, true); v.setUint16(34, 16, true);
+  wr(36, 'data'); v.setUint32(40, dataLen, true);
+  const chans = [];
+  for (let c = 0; c < ch; c++) chans.push(buf.getChannelData(c));
+  let o = 44;
+  for (let i = 0; i < len; i++) {
+    for (let c = 0; c < ch; c++) {
+      let x = Math.max(-1, Math.min(1, chans[c][i]));
+      v.setInt16(o, x < 0 ? x * 0x8000 : x * 0x7FFF, true);
+      o += 2;
+    }
   }
-  amb.parts = [];
-  if (amb.out) { try { amb.out.disconnect(); } catch (e) {} amb.out = null; }
+  return new Blob([out], { type: 'audio/wav' });
 }
 
-function ambBuild(kind) {
-  const ctx = ambCtx();
-  if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+/* 找《有光的地方》这首歌，取前 N 秒做海浪取样 */
+async function ambSeaSample(ctx, secs = 10) {
+  const key = 'sea' + secs;
+  if (amb.bufs[key]) return amb.bufs[key];
 
-  const out = ctx.createGain();
-  out.gain.value = amb.vol;
-  out.connect(ctx.destination);
-  amb.out = out;
+  // 1) 先看缓存
+  try {
+    const rec = await phGet('amb', key);
+    if (rec && rec.blob) {
+      const buf = await ctx.decodeAudioData(await rec.blob.arrayBuffer());
+      amb.bufs[key] = buf;
+      return buf;
+    }
+  } catch (e) {}
 
-  const add = (node) => { amb.parts.push(node); return node; };
+  // 2) 从网盘取那首歌
+  const t = state.tracks.find(x => x.davPath && /有光的地方/.test(x.davPath + (x.title || '')));
+  if (!t) return null;
+  const copy = Object.assign({}, t);
+  try {
+    await ddRefreshUrl(copy);
+  } catch (e) { return null; }
+  const url = copy.playUrl || '';
+  if (!url) return null;
 
-  if (kind === 'sea' || kind === 'whale') {
-    // 海浪：棕噪 → 低通，叠一层 0.07Hz 的慢起伏
-    const src = add(ctx.createBufferSource());
-    src.buffer = noiseBuffer(ctx, 8, true);
-    src.loop = true;
-    const lp = add(ctx.createBiquadFilter());
-    lp.type = 'lowpass';
-    lp.frequency.value = kind === 'whale' ? 420 : 750;
-    const lfo = add(ctx.createOscillator());
-    lfo.frequency.value = 0.07;
-    const lfoGain = add(ctx.createGain());
-    lfoGain.gain.value = kind === 'whale' ? 90 : 260;
-    lfo.connect(lfoGain).connect(lp.frequency);
-    const swell = add(ctx.createGain());
-    swell.gain.value = 0.75;
-    const swLfo = add(ctx.createOscillator());
-    swLfo.frequency.value = 0.07;
-    const swGain = add(ctx.createGain());
-    swGain.gain.value = 0.25;
-    swLfo.connect(swGain).connect(swell.gain);
-    src.connect(lp).connect(swell).connect(out);
-    src.start(); lfo.start(); swLfo.start();
+  let ab = null;
+  for (const u of [url, copy.rawUrl].filter(Boolean)) {
+    try {
+      const r = await ddFetch(u, { method: 'GET' }, 120000);
+      if (!r.ok) continue;
+      ab = await r.arrayBuffer();
+      break;
+    } catch (e) {}
   }
+  if (!ab) return null;
+
+  let decoded;
+  try { decoded = await ctx.decodeAudioData(ab.slice(0)); } catch (e) { return null; }
+
+  const rate = decoded.sampleRate;
+  const len = Math.min(decoded.length, Math.floor(rate * secs));
+  const slice = ctx.createBuffer(Math.min(2, decoded.numberOfChannels), len, rate);
+  for (let c = 0; c < slice.numberOfChannels; c++) {
+    slice.copyToChannel(decoded.getChannelData(c).subarray(0, len), c);
+  }
+  // 首尾各 0.4 秒交叉淡入淡出，循环接缝不“咔”
+  const fade = Math.floor(rate * 0.4);
+  for (let c = 0; c < slice.numberOfChannels; c++) {
+    const d = slice.getChannelData(c);
+    for (let i = 0; i < fade; i++) {
+      const k = i / fade;
+      d[i] *= k;
+      d[len - 1 - i] *= k;
+    }
+  }
+
+  amb.bufs[key] = slice;
+  try { await phPut('amb', key, { blob: ambEncodeWav(slice), at: Date.now() }); } catch (e) {}
+  return slice;
+}
+
+/* 用 OfflineAudioContext 渲染一档环境声（带纹理，可循环） */
+async function ambRenderSynth(kind) {
+  if (amb.bufs[kind]) return amb.bufs[kind];
+  const rate = 44100;
+  const secs = kind === 'whale' ? 24 : 16;
+  const off = new OfflineAudioContext(2, rate * secs, rate);
+
+  const noise = (brown, seconds = secs) => {
+    const b = off.createBuffer(2, Math.floor(rate * seconds), rate);
+    for (let c = 0; c < 2; c++) ambFillNoise(b.getChannelData(c), brown);
+    return b;
+  };
+
+  const master = off.createGain();
+  master.gain.value = 0.9;
+  master.connect(off.destination);
 
   if (kind === 'rain') {
-    // 雨：粉噪高频层 + 轻微阵风起伏
-    const src = add(ctx.createBufferSource());
-    src.buffer = noiseBuffer(ctx, 8, false);
-    src.loop = true;
-    const hp = add(ctx.createBiquadFilter());
-    hp.type = 'highpass';
-    hp.frequency.value = 1100;
-    const lp = add(ctx.createBiquadFilter());
-    lp.type = 'lowpass';
-    lp.frequency.value = 9000;
-    const g = add(ctx.createGain());
-    g.gain.value = 0.9;
-    const lfo = add(ctx.createOscillator());
-    lfo.frequency.value = 0.23;
-    const lg = add(ctx.createGain());
-    lg.gain.value = 0.12;
-    lfo.connect(lg).connect(g.gain);
-    src.connect(hp).connect(lp).connect(g).connect(out);
-    src.start(); lfo.start();
+    // 底噪：细密雨幕
+    const bed = off.createBufferSource();
+    bed.buffer = noise(false);
+    bed.loop = true;
+    const bedHp = off.createBiquadFilter(); bedHp.type = 'highpass'; bedHp.frequency.value = 700;
+    const bedLp = off.createBiquadFilter(); bedLp.type = 'lowpass'; bedLp.frequency.value = 7500;
+    const bedG = off.createGain(); bedG.gain.value = 0.30;
+    bed.connect(bedHp).connect(bedLp).connect(bedG).connect(master);
+    bed.start();
+
+    // 雨滴：短促衰减脉冲，铺满整段
+    const drops = off.createBuffer(2, rate * secs, rate);
+    for (let c = 0; c < 2; c++) {
+      const d = drops.getChannelData(c);
+      const count = secs * 260;
+      for (let n = 0; n < count; n++) {
+        const at = Math.floor(Math.random() * (d.length - 2000));
+        const amp = 0.25 + Math.random() * 0.75;
+        const dur = 60 + Math.floor(Math.random() * 420);
+        const f = 900 + Math.random() * 5200;
+        for (let i = 0; i < dur; i++) {
+          const env = Math.exp(-i / (dur * 0.35));
+          d[at + i] += Math.sin(2 * Math.PI * f * i / rate) * amp * env * 0.22;
+        }
+      }
+    }
+    const dropSrc = off.createBufferSource();
+    dropSrc.buffer = drops;
+    dropSrc.loop = true;
+    const dropG = off.createGain(); dropG.gain.value = 0.55;
+    dropSrc.connect(dropG).connect(master);
+    dropSrc.start();
+
+    // 轻微阵雨强弱
+    const lfo = off.createOscillator(); lfo.frequency.value = 0.13;
+    const lg = off.createGain(); lg.gain.value = 0.06;
+    lfo.connect(lg).connect(bedG.gain); lfo.start();
   }
 
   if (kind === 'wind') {
-    // 风：带通扫频
-    const src = add(ctx.createBufferSource());
-    src.buffer = noiseBuffer(ctx, 8, false);
-    src.loop = true;
-    const bp = add(ctx.createBiquadFilter());
-    bp.type = 'bandpass';
-    bp.Q.value = 0.9;
-    bp.frequency.value = 600;
-    const lfo = add(ctx.createOscillator());
-    lfo.frequency.value = 0.09;
-    const lg = add(ctx.createGain());
-    lg.gain.value = 320;
-    lfo.connect(lg).connect(bp.frequency);
-    src.connect(bp).connect(out);
-    src.start(); lfo.start();
-  }
-
-  if (kind === 'cabin') {
-    // 车厢：低频轰鸣 + 一点点中频噪声（更接近真实车内）
-    const src = add(ctx.createBufferSource());
-    src.buffer = noiseBuffer(ctx, 8, true);
-    src.loop = true;
-    const lp = add(ctx.createBiquadFilter());
-    lp.type = 'lowpass';
-    lp.frequency.value = 220;
-    const g = add(ctx.createGain());
-    g.gain.value = 1.1;
-    src.connect(lp).connect(g).connect(out);
-    src.start();
-
-    const hiss = add(ctx.createBufferSource());
-    hiss.buffer = noiseBuffer(ctx, 8, false);
-    hiss.loop = true;
-    const hbp = add(ctx.createBiquadFilter());
-    hbp.type = 'bandpass';
-    hbp.frequency.value = 2400;
-    hbp.Q.value = 0.6;
-    const hg = add(ctx.createGain());
-    hg.gain.value = 0.08;
-    hiss.connect(hbp).connect(hg).connect(out);
-    hiss.start();
+    // 三层扫频风 + 低频底座
+    const layers = [
+      { f: 320, q: 0.7, g: 0.42, rate: 0.07, sweep: 190 },
+      { f: 780, q: 1.1, g: 0.26, rate: 0.11, sweep: 420 },
+      { f: 1900, q: 1.4, g: 0.10, rate: 0.05, sweep: 700 },
+    ];
+    for (const L of layers) {
+      const src = off.createBufferSource();
+      src.buffer = noise(false);
+      src.loop = true;
+      const bp = off.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = L.q; bp.frequency.value = L.f;
+      const g = off.createGain(); g.gain.value = L.g;
+      const lfo = off.createOscillator(); lfo.frequency.value = L.rate;
+      const lg = off.createGain(); lg.gain.value = L.sweep;
+      lfo.connect(lg).connect(bp.frequency);
+      src.connect(bp).connect(g).connect(master);
+      src.start(); lfo.start();
+    }
+    const rumble = off.createBufferSource();
+    rumble.buffer = noise(true);
+    rumble.loop = true;
+    const rlp = off.createBiquadFilter(); rlp.type = 'lowpass'; rlp.frequency.value = 130;
+    const rg = off.createGain(); rg.gain.value = 0.35;
+    rumble.connect(rlp).connect(rg).connect(master);
+    rumble.start();
   }
 
   if (kind === 'whale') {
-    // 鲸鱼：两条缓慢滑音的 sine，混在海浪床上
-    for (let i = 0; i < 2; i++) {
-      const osc = add(ctx.createOscillator());
+    const bed = off.createBufferSource();
+    bed.buffer = noise(true);
+    bed.loop = true;
+    const blp = off.createBiquadFilter(); blp.type = 'lowpass'; blp.frequency.value = 520;
+    const bg = off.createGain(); bg.gain.value = 0.5;
+    bed.connect(blp).connect(bg).connect(master);
+    bed.start();
+    const swellLfo = off.createOscillator(); swellLfo.frequency.value = 0.06;
+    const swellG = off.createGain(); swellG.gain.value = 0.18;
+    swellLfo.connect(swellG).connect(bg.gain); swellLfo.start();
+
+    // 3 声鲸叫：滑音 + 包络，位置错开
+    const calls = [
+      { t: 1.5, f0: 150, f1: 92, dur: 4.2, g: 0.30 },
+      { t: 9.0, f0: 108, f1: 168, dur: 3.4, g: 0.24 },
+      { t: 16.5, f0: 175, f1: 118, dur: 5.0, g: 0.26 },
+    ];
+    for (const c of calls) {
+      const osc = off.createOscillator();
       osc.type = 'sine';
-      const base = i ? 130 : 92;
-      osc.frequency.value = base;
-      const lfo = add(ctx.createOscillator());
-      lfo.frequency.value = i ? 0.035 : 0.026;
-      const lg = add(ctx.createGain());
-      lg.gain.value = i ? 55 : 38;
-      lfo.connect(lg).connect(osc.frequency);
-      const g = add(ctx.createGain());
-      g.gain.value = 0.10;
-      osc.connect(g).connect(out);
-      osc.start(); lfo.start();
+      osc.frequency.setValueAtTime(c.f0, c.t);
+      osc.frequency.exponentialRampToValueAtTime(c.f1, c.t + c.dur);
+      const g = off.createGain();
+      g.gain.setValueAtTime(0.0001, c.t);
+      g.gain.exponentialRampToValueAtTime(c.g, c.t + c.dur * 0.3);
+      g.gain.exponentialRampToValueAtTime(0.0001, c.t + c.dur);
+      osc.connect(g).connect(master);
+      osc.start(c.t);
+      osc.stop(c.t + c.dur + 0.05);
     }
+  }
+
+  if (kind === 'cabin') {
+    // 低频轰鸣
+    const rumble = off.createBufferSource();
+    rumble.buffer = noise(true);
+    rumble.loop = true;
+    const rlp = off.createBiquadFilter(); rlp.type = 'lowpass'; rlp.frequency.value = 190;
+    const rg = off.createGain(); rg.gain.value = 0.85;
+    rumble.connect(rlp).connect(rg).connect(master);
+    rumble.start();
+
+    // 车身共鸣（62Hz 轻微驻波）
+    const res = off.createOscillator(); res.type = 'sine'; res.frequency.value = 62;
+    const resG = off.createGain(); resG.gain.value = 0.035;
+    res.connect(resG).connect(master); res.start();
+
+    // 胎噪嘶声
+    const hiss = off.createBufferSource();
+    hiss.buffer = noise(false);
+    hiss.loop = true;
+    const hbp = off.createBiquadFilter(); hbp.type = 'bandpass'; hbp.frequency.value = 2300; hbp.Q.value = 0.5;
+    const hg = off.createGain(); hg.gain.value = 0.07;
+    hiss.connect(hbp).connect(hg).connect(master);
+    hiss.start();
+
+    // 偶发路面闷响
+    for (let k = 0; k < 7; k++) {
+      const at = 0.8 + k * 2.1 + Math.random() * 0.5;
+      const osc = off.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(58, at);
+      osc.frequency.exponentialRampToValueAtTime(34, at + 0.22);
+      const g = off.createGain();
+      g.gain.setValueAtTime(0.0001, at);
+      g.gain.exponentialRampToValueAtTime(0.09, at + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + 0.26);
+      osc.connect(g).connect(master);
+      osc.start(at);
+      osc.stop(at + 0.3);
+    }
+  }
+
+  const buf = await off.startRendering();
+  amb.bufs[kind] = buf;
+  return buf;
+}
+
+async function ambGetBuffer(kind) {
+  const ctx = ambCtx();
+  if (kind === 'sea') {
+    const real = await ambSeaSample(ctx);
+    if (real) return real;
+    return await ambRenderSynth('whale');       // 取不到取样时退回合成海床
+  }
+  return await ambRenderSynth(kind);
+}
+
+function ambStop() {
+  if (amb.src) {
+    try { amb.src.stop(); } catch (e) {}
+    try { amb.src.disconnect(); } catch (e) {}
+    amb.src = null;
+  }
+  if (amb.out) {
+    try { amb.out.disconnect(); } catch (e) {}
+    amb.out = null;
   }
 }
 
-function ambApply(kind) {
-  ambStop();
-  amb.kind = kind || 'off';
-  if (amb.kind !== 'off') ambBuild(amb.kind);
+const AMB_LABEL = { off: '关闭', sea: '海浪', rain: '下雨', whale: '鲸鱼', wind: '风声', cabin: '车厢' };
 
-  save('amb', { kind: amb.kind, vol: amb.vol });
+function ambSyncUI() {
   const stat = document.getElementById('ambStat');
-  const label = { off: '关闭', sea: '海浪', rain: '下雨', whale: '鲸鱼', wind: '风声', cabin: '车厢' };
-  if (stat) stat.textContent = label[amb.kind] || '关闭';
+  if (stat) stat.textContent = AMB_LABEL[amb.kind] || '关闭';
   const seg = document.getElementById('ambSeg');
   if (seg) seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.amb === amb.kind));
+  const vol = document.getElementById('ambVol');
+  const volVal = document.getElementById('ambVolVal');
+  if (vol) vol.value = String(Math.round(amb.vol * 100));
+  if (volVal) volVal.textContent = Math.round(amb.vol * 100) + '%';
+}
+
+async function ambApply(kind) {
+  const next = kind || 'off';
+  ambStop();
+  amb.kind = next;
+  ambSyncUI();
+  save('amb', { kind: amb.kind, vol: amb.vol });
+  if (next === 'off') return;
+
+  const tip = document.getElementById('ambTip');
+  if (amb.busy) return;
+  amb.busy = true;
+  if (tip) tip.textContent = next === 'sea' ? '正在准备海浪取样（取《有光的地方》前 10 秒）…' : '正在生成环境声…';
+
+  try {
+    const ctx = ambCtx();
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    const buf = await ambGetBuffer(next);
+    if (amb.kind !== next) return;              // 生成期间又切走了
+
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.loop = true;
+    const out = ctx.createGain();
+    out.gain.value = amb.vol;
+    src.connect(out).connect(ctx.destination);
+    src.start();
+    amb.src = src;
+    amb.out = out;
+
+    if (tip) {
+      tip.textContent = next === 'sea'
+        ? '海浪来自《有光的地方》前 10 秒，已循环播放。'
+        : '已开始播放，音量可在下面调。';
+    }
+  } catch (e) {
+    if (tip) tip.textContent = '生成失败：' + (e.message || e);
+  } finally {
+    amb.busy = false;
+  }
 }
 
 (() => {
@@ -7409,10 +7657,8 @@ function ambApply(kind) {
     row.addEventListener('click', () => {
       pop.hidden = !pop.hidden;
       settingsOpen(false);
-      const stat = document.getElementById('ambStat');
-      if (stat) stat.textContent = { off: '关闭', sea: '海浪', rain: '下雨', whale: '鲸鱼', wind: '风声', cabin: '车厢' }[amb.kind] || '关闭';
-      const seg = document.getElementById('ambSeg');
-      if (seg) seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.amb === amb.kind));
+      ambSyncUI();
+      if (!pop.hidden) ambApply(amb.kind);      // 打开面板即恢复上次的选择
     });
   }
   const close = document.getElementById('ambClose');
@@ -7427,34 +7673,15 @@ function ambApply(kind) {
   const vol = document.getElementById('ambVol');
   const volVal = document.getElementById('ambVolVal');
   if (vol) {
-    vol.value = String(Math.round(amb.vol * 100));
-    if (volVal) volVal.textContent = vol.value + '%';
     vol.addEventListener('input', () => {
       amb.vol = Number(vol.value) / 100;
       if (volVal) volVal.textContent = vol.value + '%';
       if (amb.out) amb.out.gain.value = amb.vol;
       save('amb', { kind: amb.kind, vol: amb.vol });
     });
+    ambSyncUI();
   }
 })();
-
-(() => {
-  dav.pop = davEl('davPop');
-  const btnDav = davEl('btnDav');
-  if (!dav.pop || !btnDav) return;
-
-  btnDav.addEventListener('click', () => {
-    dav.pop.hidden = !dav.pop.hidden;
-    btnDav.classList.toggle('on', !dav.pop.hidden);
-    if (!dav.pop.hidden) {
-      el.fxPop.hidden = true;
-      // 手机直连：无需加载电脑端连接列表
-    }
-  });
-
-  davEl('davClose').addEventListener('click', () => { dav.pop.hidden = true; });
-  const proxyBtn = davEl('ddFixProxy');
-  if (proxyBtn) proxyBtn.addEventListener('click', ddEnableProxy);
 
 /* 语音唤醒开关：设置里一行就能开/关，不用先点语音按钮 */
 function renderWakeStat() {
