@@ -6934,11 +6934,17 @@ async function plLoad() {
   for (const name of names) {
     const key = plNorm(name);
     let hit = index.get(key);
-    if (!hit) {
-      // 退一步：包含匹配（歌单里带歌手、网盘里没有）
+
+    /* 退一步时才做包含匹配，而且要求：
+       1) 关键串够长（>= 6 个字），太短容易撞车
+       2) 只接受“唯一候选”，有多个候选就当没匹配到（宁可漏，不要错） */
+    if (!hit && key.length >= 6) {
+      const cands = [];
       for (const [k, v] of index) {
-        if (k.includes(key) || key.includes(k)) { hit = v; break; }
+        if (k.includes(key) || key.includes(k)) cands.push(v);
+        if (cands.length > 1) break;
       }
+      if (cands.length === 1) hit = cands[0];
     }
     if (!hit) { miss++; continue; }
     if (have.has(hit.path)) continue;
