@@ -723,7 +723,16 @@ async function playIndex(i, { autoplay = true } = {}) {
   const t = state.tracks[i];
   if (t.phone) await phEnsureUrl(t.fileName);
   if (t.davPath) {
-    try { await ddRefreshUrl(t); } catch (e) { el.nowArtist.textContent = '网盘掉线：' + (e.message || e); }
+    try {
+      await ddRefreshUrl(t);
+      if (!t.playUrl) throw new Error('没拿到播放地址');
+    } catch (e) {
+      const msg = ddErrText(e);
+      el.meta.textContent = '这首打不开：' + msg;
+      el.nowArtist.textContent = '网盘 · ' + msg;
+      phToast('这首打不开：' + msg, undefined, 3200);
+      return;
+    }
   }
   el.audio.src = audioUrl(t);
   el.nowTitle.textContent = t.title || '(未知曲目)';
@@ -4247,6 +4256,18 @@ async function ddAddFolder() {
     renderWindow(true);
     phToast('已加入 ' + fresh.length + ' 首（播放时按需加载）'
       + (skipped.length ? '\n跳过 ' + skipped.length + ' 个无权限目录' : ''), 1, 2400);
+
+    // 收起网盘面板；如果当前没在播，直接把第一首新歌播起来，顺便验证链路
+    const dp = document.getElementById('davPop');
+    if (dp) dp.hidden = true;
+    const bd = document.getElementById('btnDav');
+    if (bd) bd.classList.remove('on');
+    settingsOpen(false);
+
+    if (el.audio.paused) {
+      const startIdx = state.tracks.length - fresh.length;
+      playIndex(startIdx);
+    }
   } catch (e) {
     phToast('列出失败：' + ddErrText(e), undefined, 2600);
   }
