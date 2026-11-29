@@ -4745,6 +4745,7 @@ async function plLoad() {
   const index = new Map();
   for (const it of items) {
     const key = plNorm(it.name);
+    if (!key) continue;                 // 归一化后为空（纯符号/日文歌名）不参与匹配
     if (!index.has(key)) index.set(key, it);
   }
 
@@ -4753,6 +4754,7 @@ async function plLoad() {
   let miss = 0;
   for (const name of names) {
     const key = plNorm(name);
+    if (!key) { miss++; continue; }
     let hit = index.get(key);
 
     /* 退一步时才做包含匹配，而且要求：
