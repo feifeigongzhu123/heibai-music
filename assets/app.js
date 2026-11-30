@@ -3388,7 +3388,10 @@ function vskFeed(ev) {
   if (bar) bar.style.width = Math.min(100, Math.round(rms * 700)) + '%';
   voiceMeter.gotSound = voiceMeter.gotSound || rms > 0.02;
 
-  if (rms > 0.012) { vsk.vad.speech = true; vsk.vad.silence = 0; vsk.vad.gotAny = true; }
+  if (rms > 0.012) {
+    vsk.vad.speech = true; vsk.vad.silence = 0; vsk.vad.gotAny = true;
+    vsk.lastSoundAt = Date.now();
+  }
   else if (vsk.vad.speech) { vsk.vad.silence += (chunk.length / 16000) * 1000; }
 
   const tooLong = Date.now() - vsk.vad.startAt > 8000;
@@ -3404,6 +3407,176 @@ function vskStopMic() {
   if (bar) bar.style.width = '0%';
 }
 
+/* ---------- 反馈音（不用音频文件，现场合成） ---------- */
+let beepCtx = null;
+
+function vskBeep(kind) {
+  try {
+    if (!beepCtx) beepCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const ctx = beepCtx;
+    if (ctx.state !== 'running') ctx.resume().catch(() => {});
+    const now = ctx.currentTime;
+    const play = (freq, at, dur, gain) => {
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = 'sine';
+      o.frequency.value = freq;
+      g.gain.setValueAtTime(0.0001, now + at);
+      g.gain.exponentialRampToValueAtTime(gain, now + at + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + at + dur);
+      o.connect(g).connect(ctx.destination);
+      o.start(now + at);
+      o.stop(now + at + dur + 0.02);
+    };
+    if (kind === 'ok') {          // 上升两声：执行成功
+      play(880, 0, 0.08, 0.22);
+      play(1320, 0.1, 0.1, 0.2);
+    } else if (kind === 'fail') { // 下降两声：没听懂 / 没找到
+      play(380, 0, 0.1, 0.2);
+      play(260, 0.12, 0.14, 0.18);
+    } else {                      // 单声：超时退出
+      play(520, 0, 0.09, 0.16);
+    }
+  } catch (e) {}
+}
+
+/* 语音识别结果纠错：把小模型常见的错字拉回指令词（编辑距离 ≤1） */
+const VOICE_WORDS = [
+  '下一首', '上一首', '切歌', '换一首', '暂停', '停止', '停止播放', '继续', '继续播放',
+  '播放', '开始', '静音', '大声一点', '小声一点', '大点声', '小点声',
+  '音量大一点', '音量小一点', '音量大', '音量小',
+  '随机播放', '单曲循环', '顺序播放', '你好小黑', '你好小白',
+];
+
+function voiceEditDist(a, b) {
+  const m = a.length, n = b.length;
+  if (!m || !n) return Math.max(m, n);
+  let prev = new Array(n + 1);
+  for (let j = 0; j <= n; j++) prev[j] = j;
+  for (let i = 1; i <= m; i++) {
+    const cur = [i];
+    for (let j = 1; j <= n; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1,
+                        prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    prev = cur;
+  }
+  return prev[n];
+}
+
+function voiceFuzzyFix(text) {
+  let t = String(text || '').replace(/[\s，。！？、,.!?~～]/g, '');
+  if (!t) return t;
+  // 已经是标准指令就直接返回，别被“纠错”改坏（下一首 ≠ 上一首，只差一个字）
+  if (VOICE_WORDS.includes(t)) return t;
+  const direct = ['下一手', '下一受', '下一寿', '下一收', '下首'];
+  if (direct.includes(t)) return '下一首';
+  if (t.length >= 2 && t.length <= 6) {
+    let best = null;
+    let bestD = 99;
+    for (const w of VOICE_WORDS) {
+      const d = voiceEditDist(t, w);
+      if (d < bestD) { bestD = d; best = w; }
+    }
+    if (bestD === 1) return best;
+  }
+  return t;
+}
+
+/* 词表（grammar）模式：把指令和歌手名喂给识别器，小模型会明显更准 */
+function vskBuildGrammar() {
+  const words = new Set(['[unk]', '你好小黑', '你好小白', '小黑', '小白',
+                         '下一首', '上一首', '暂停', '继续', '继续播放', '停止', '停止播放',
+                         '播放', '放一首', '我要听', '我想听', '大声一点', '小声一点',
+                         '大点声', '小点声', '音量大', '音量小', '静音', '随机播放', '单曲循环']);
+  const counts = new Map();
+  for (const t of state.tracks) {
+    const a = (t.artist || '').trim();
+    if (a && a.length >= 2 && a.length <= 12) counts.set(a, (counts.get(a) || 0) + 1);
+  }
+  const top = [...counts.entries()].sort((x, y) => y[1] - x[1]).slice(0, 240);
+  for (const [a] of top) {
+    words.add(a);
+    words.add('播放' + a);
+    words.add('我要听' + a);
+  }
+  return [...words];
+}
+
+function vskMakeRec() {
+  try { if (vsk.rec) { try { vsk.rec.remove(); } catch (e) {} } } catch (e) {}
+  let rec;
+  const useGrammar = restore('vskGrammar', true) !== false;
+  try {
+    rec = useGrammar
+      ? new vsk.model.KaldiRecognizer(16000, JSON.stringify(vskBuildGrammar()))
+      : new vsk.model.KaldiRecognizer(16000);
+    vsk.grammarOn = useGrammar;
+  } catch (e) {
+    rec = new vsk.model.KaldiRecognizer(16000);
+    vsk.grammarOn = false;
+  }
+  rec.on('partialresult', m => {
+    const t = (m.result && m.result.partial) || '';
+    if (t) {
+      voiceShow._gotResult = true;
+      if (el.voiceText) el.voiceText.textContent = '听到：' + t;
+    }
+  });
+  rec.on('result', m => vskGotText((m.result && m.result.text) || ''));
+  rec.on('error', m => vskStatus('识别出错：' + (m.error || ''), 'err'));
+  vsk.rec = rec;
+  return rec;
+}
+
+/* 退出语音（执行完动作 / 超时） */
+function vskExit(msg, beep) {
+  vsk.wantWake = false;
+  vsk.listening = false;
+  vskStopMic();
+  clearInterval(vsk.idleTimer);
+  vsk.idleTimer = null;
+  if (msg) vskStatus(msg, 'ok');
+  if (beep) vskBeep(beep);
+  setTimeout(() => {
+    voiceHide();
+    if (el.btnVoice) el.btnVoice.classList.remove('on', 'wake');
+  }, 420);
+}
+
+/* 识别文字 → 判断是"执行了动作"还是"没听懂" */
+function vskDispatch(text) {
+  const t = voiceFuzzyFix(text);
+  if (!t) return false;
+
+  let body = t;
+  const m = t.match(WAKE_RE);
+  if (m) body = t.slice(m.index + m[0].length).replace(/^[，,。.！!？?、]+/, '');
+
+  // 只有唤醒词、没说指令 → 继续等
+  if (!body) { vskStatus('在听…请说指令', ''); return null; }
+
+  const cmd = parseVoiceCommand(body);
+  if (!cmd || cmd.action === 'none') return false;
+
+  // 歌手清单（≥3 首且不是精确歌名）
+  const hits = voiceArtistHits(body);
+  const titleHit = state.tracks.some(x => voiceNorm(x.title) === voiceNorm(body));
+  if (hits.length >= 3 && !titleHit) {
+    voiceShowArtistList(hits[0].track.artist || body, hits, body);
+    return true;
+  }
+
+  // 点播：曲库里没有 → 算没找到
+  if (cmd.action === 'search') {
+    const cands = voiceFind(body);
+    if (!cands.length) return false;
+  }
+
+  voiceExecute(body);
+  return true;
+}
+
 function vskEndUtterance() {
   vsk.listening = false;
   vskStopMic();
@@ -3411,25 +3584,52 @@ function vskEndUtterance() {
   try { vsk.rec && vsk.rec.retrieveFinalResult(); } catch (e) {}
   // 结果通过 rec.on('result') 回来；给它一点时间
   setTimeout(() => {
-    if (vsk.wantWake && !vsk.listening) vskRestart();
-    else if (!vsk.gotText) vskStatus('没听清，再说一次', 'err');
+    if (vsk.gotText) return;          // 已有结果，vskGotText 里会决定退出或续听
+    // 一句都没识别出来：提示音 + 继续听
+    vskBeep('fail');
+    vskStatus('没听清，再说一次…', 'err');
+    vskRestart();
   }, 1200);
 }
 
 function vskRestart() {
   clearTimeout(vsk.restartTimer);
   vsk.restartTimer = setTimeout(() => {
-    if (vsk.wantWake) vskListen(true);
-  }, 400);
+    const bar = document.getElementById('voiceBar');
+    const open = bar && !bar.hidden;
+    if (vsk.wantWake || open) vskListen(vsk.wantWake);
+  }, 500);
 }
 
 function vskGotText(text) {
   const clean = String(text || '').trim();
-  if (!clean) return;
   vsk.gotText = true;
   voiceShow._gotResult = true;
-  if (el.voiceText) el.voiceText.textContent = '听到：' + clean;
-  try { voiceHandleTranscript(clean, true); } catch (e) { console.warn(e); }
+  if (clean && el.voiceText) el.voiceText.textContent = '听到：' + clean;
+
+  let acted = false;
+  try { acted = vskDispatch(clean); } catch (e) { console.warn(e); }
+
+  if (acted === true) {
+    // 执行成功：提示音 → 退出语音
+    vsk.listening = false;
+    vskStopMic();
+    vskExit('已执行：' + (clean || ''), 'ok');
+    return;
+  }
+  if (acted === null) {
+    // 只喊了唤醒词，继续听
+    vsk.listening = false;
+    vskStopMic();
+    vskRestart();
+    return;
+  }
+  // 没听懂 / 曲库没这首歌：提示音 + 继续听
+  vsk.listening = false;
+  vskStopMic();
+  vskBeep('fail');
+  vskStatus('没找到这个指令，继续说…', 'err');
+  vskRestart();
 }
 
 /* 开一次收音；wake=true 表示常驻模式（说完自动续听） */
@@ -3447,12 +3647,24 @@ async function vskListen(wake) {
     return false;
   }
 
+  // 语音期间先停掉音乐（用户要求），避免把自己的歌当成指令、也便于听清
+  if (!el.audio.paused) { try { el.audio.pause(); } catch (e) {} }
+
   vsk.wantWake = !!wake;
   vsk.gotText = false;
   vsk.vad = { speech: false, silence: 0, gotAny: false, startAt: Date.now() };
+  vsk.lastSoundAt = Date.now();
   voiceMeter.gotSound = false;
   voiceMeter.startedAt = Date.now();
   voiceMeter._nudged = false;
+
+  // 10 秒没听到说话就自动退出
+  clearInterval(vsk.idleTimer);
+  vsk.idleTimer = setInterval(() => {
+    if (!vsk.listening) return;
+    const idle = Date.now() - Math.max(vsk.lastSoundAt || 0, vsk.vad.startAt || 0);
+    if (idle > 10000) vskExit('10 秒没听到声音，已退出语音', 'timeout');
+  }, 1000);
 
   const ctx = new (window.AudioContext || window.webkitAudioContext)();
   const src = ctx.createMediaStreamSource(stream);
@@ -3467,18 +3679,7 @@ async function vskListen(wake) {
   vsk.proc = proc;
   vsk.mute = mute;
 
-  if (!vsk.rec) {
-    vsk.rec = new vsk.model.KaldiRecognizer(16000);
-    vsk.rec.on('partialresult', m => {
-      const t = (m.result && m.result.partial) || '';
-      if (t) {
-        voiceShow._gotResult = true;
-        if (el.voiceText) el.voiceText.textContent = '听到：' + t;
-      }
-    });
-    vsk.rec.on('result', m => vskGotText((m.result && m.result.text) || ''));
-    vsk.rec.on('error', m => vskStatus('识别出错：' + (m.error || ''), 'err'));
-  }
+  if (!vsk.rec) vskMakeRec();
 
   vsk.listening = true;
   vskStatus(wake ? '待命中…说「你好小黑」或直接说指令' : '在听…说完停一下就会执行');
@@ -6331,6 +6532,19 @@ function renderVskStat() {
     init.disabled = false;
     renderVskStat();
   });
+
+  const gram = document.getElementById('vskGrammar');
+  if (gram) {
+    gram.checked = restore('vskGrammar', true) !== false;
+    gram.addEventListener('change', () => {
+      save('vskGrammar', gram.checked);
+      vsk.rec = null;              // 下次收音时按新设置重建识别器
+      const t = document.getElementById('vskTip');
+      if (t) t.textContent = gram.checked
+        ? '已切换为词表模式（更准，但只能认指令与歌手名）'
+        : '已切换为自由识别（能认任意歌名，准确率略低）';
+    });
+  }
 
   const clr = document.getElementById('vskClear');
   if (clr) clr.addEventListener('click', async () => {
