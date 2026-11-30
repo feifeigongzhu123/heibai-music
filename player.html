@@ -1644,6 +1644,9 @@ input, textarea, .settings input, .settings textarea, #diagText {
         <button class="set-row" data-act="wake">
           <span>语音唤醒</span><em id="wakeStat">关闭</em>
         </button>
+        <button class="set-row" data-act="carguard">
+          <span>车机防误拨</span><em id="carStat">已启用</em>
+        </button>
         <button class="set-row" data-act="vsk">
           <span>语音引擎</span><em id="vskStat">未初始化（本地识别）</em>
         </button>
@@ -6494,6 +6497,13 @@ async function startWake() {
     renderWakeStat && renderWakeStat();
     return;
   }
+  if (carGuardOn() && !carGuardLabel) { carGuardLabel = await detectCarAudio(); }
+  if (carGuardOn() && carGuardLabel) {
+    voiceShow('车机模式：请用按键说话', '检测到车机/蓝牙，常驻唤醒已禁用，避免车机误拨电话');
+    if (el.voiceWake) el.voiceWake.checked = false;
+    if (el.btnVoice) el.btnVoice.classList.remove('wake');
+    return;
+  }
   if (!vskFailed) {
     voiceCfg.wake = true;
     save('voiceWake', true);
@@ -8839,6 +8849,80 @@ function renderVskStat() {
     } catch (e) {}
   });
 })();
+
+/* ---------- 车机防误拨 ----------
+   网页自身从不发起拨号（全项目没有 tel:/callto:）。
+   真正的风险是「车机自带语音助手同时拾音」——它听到我们唤醒词/指令，
+   可能当成语音拨号。网页无法让车机闭嘴，能做的是：
+   1) 检测到车机/蓝牙输出时，自动关掉「常驻唤醒」，只允许按键说话
+      （常驻唤醒会让麦克风一直开着，车机更容易误触发）
+   2) 在界面上明确提示：请关闭车机的免唤醒/语音拨号
+   ----- */
+const CAR_LABEL_RE = /(car|车|车载|hands[\s-]?free|a2dp|bluetooth|蓝牙|sync|carplay|carlife)/i;
+
+async function detectCarAudio() {
+  try {
+    const devs = await navigator.mediaDevices.enumerateDevices();
+    const outs = devs.filter(d => d.kind === 'audiooutput');
+    for (const d of outs) {
+      if (CAR_LABEL_RE.test(d.label || '')) return d.label;
+    }
+    // 当前正在用的输出（Safari/Chrome 支持 setSinkId 时有 sinkId）
+    if (fx.ctx && fx.ctx.sinkId) {
+      const cur = outs.find(d => d.deviceId === fx.ctx.sinkId);
+      if (cur && CAR_LABEL_RE.test(cur.label || '')) return cur.label;
+    }
+  } catch (e) {}
+  return '';
+}
+
+function carGuardOn() {
+  return restore('carGuard', true) !== false;
+}
+
+function renderCarStat(carLabel) {
+  const box = document.getElementById('carStat');
+  if (!box) return;
+  if (!carGuardOn()) { box.textContent = '已关闭'; return; }
+  box.textContent = carLabel ? ('已启用 · 检测到：' + carLabel.slice(0, 10)) : '已启用';
+}
+
+/* 蓝牙/车机在线时，把常驻唤醒关掉，并在语音面板提示 */
+let carGuardLabel = '';
+
+async function applyCarGuard() {
+  if (!carGuardOn()) { renderCarStat(''); return; }
+  carGuardLabel = await detectCarAudio();
+  renderCarStat(carGuardLabel);
+  if (carGuardLabel && voiceCfg.wake) {
+    stopWake();
+    if (el.voiceWake) el.voiceWake.checked = false;
+    renderWakeStat();
+    phToast('检测到车机/蓝牙：已关闭常驻唤醒，请按「语音」键说话（避免车机误拨）', undefined, 4200);
+  }
+  const hint = document.getElementById('voiceHint');
+  if (hint && carGuardLabel) {
+    hint.textContent = '车机模式：请按「语音」键说话。建议在车机里关闭「免唤醒 / 语音拨号」';
+  }
+}
+
+/* 设备插拔时重新判断 */
+try {
+  navigator.mediaDevices && navigator.mediaDevices.addEventListener('devicechange', () => {
+    applyCarGuard().catch(() => {});
+  });
+} catch (e) {}
+
+document.querySelectorAll('[data-act="carguard"]').forEach(b => {
+  b.addEventListener('click', async () => {
+    const next = !carGuardOn();
+    save('carGuard', next);
+    phToast(next ? '车机防误拨：已启用（车机在线时只允许按键说话）' : '车机防误拨：已关闭', 1, 2400);
+    await applyCarGuard();
+  });
+});
+
+setTimeout(() => { applyCarGuard().catch(() => {}); }, 1500);
 
 /* 语音唤醒开关：设置里一行就能开/关，不用先点语音按钮 */
 function renderWakeStat() {
