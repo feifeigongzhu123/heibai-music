@@ -7,9 +7,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>黑白音乐</title>
-<link rel="manifest" href="manifest.webmanifest?v=20261129232648">
+<link rel="manifest" href="manifest.webmanifest?v=20261130211204">
 <link rel="apple-touch-icon" href="assets/icon-180.png">
-<link rel="stylesheet" href="assets/style.css?v=20261129232648">
+<link rel="stylesheet" href="assets/style.css?v=20261130211204">
 </head>
 <body>
 <header class="topbar">
@@ -201,6 +201,9 @@
         <button class="set-row" data-act="wake">
           <span>语音唤醒</span><em id="wakeStat">关闭</em>
         </button>
+        <button class="set-row" data-act="vsk">
+          <span>语音引擎</span><em id="vskStat">未初始化（本地识别）</em>
+        </button>
       </div>
 
       <div class="set-group">
@@ -357,9 +360,25 @@
       <span class="val" id="ambVolVal">25%</span>
     </div>
     <p class="out-tip" id="ambTip">
-      「海浪」用的是《有光的地方》前 10 秒的真实录音（取自你的网盘，自动缓存）；
-      其余几档按真实质感重新做过。高速推荐「海浪 / 车厢」，市区推荐「下雨」。
+      「海浪」取自《有光的地方》开头，<b>已把吉他削掉，只留浪声</b>，
+      28.8 秒无缝循环、随播放器内置（打开即用）。高速推荐「海浪 / 车厢」，市区推荐「下雨」。
     </p>
+  </div>
+
+  <div class="dav-pop" id="vskPop" hidden>
+    <div class="fx-head">
+      <span>语音引擎（离线）</span>
+      <button class="lyrics-close" id="vskClose" title="关闭">✕</button>
+    </div>
+    <p class="out-tip">
+      用本机推理识别中文，语音不出设备、不依赖 Google 服务。
+      识别库和中文模型都随播放器发布，<b>第一次需加载 42MB 模型</b>（之后缓存在手机上，秒开）。
+    </p>
+    <div class="fx-foot">
+      <button class="text-btn on" id="vskInit">初始化 / 重新加载</button>
+      <button class="text-btn" id="vskClear">清除模型缓存</button>
+      <span class="fx-tip" id="vskTip">支持指令：播放/暂停/下一首/上一首/大声点/小声点/播放某首歌/某个歌手</span>
+    </div>
   </div>
 
   <div class="import-pop" id="importPop" hidden>
@@ -503,7 +522,7 @@
 <audio id="audio" preload="metadata" crossorigin="anonymous"></audio>
 <input id="filePicker" type="file" accept="audio/*,.mp3,.wav,.flac,.m4a,.ape,.ogg" multiple hidden>
   <input id="folderPicker" type="file" webkitdirectory directory multiple hidden>
-<script src="assets/fx-core.js?v=20261129232648"></script>
-<script src="assets/app.js?v=20261129232648"></script>
+<script src="assets/fx-core.js?v=20261130211204"></script>
+<script src="assets/app.js?v=20261130211204"></script>
 </body>
 </html>
