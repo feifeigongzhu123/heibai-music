@@ -3097,8 +3097,9 @@ function reportSkip(text) {
   const now = Date.now();
   if (now - skipGuard.since > 6000) { skipGuard.count = 0; skipGuard.since = now; }
   skipGuard.count++;
-  if (skipGuard.count > 25) {
-    skipToast('连续跳过太多，先停下——检查网盘是否已连接');
+  if (skipGuard.count > 5) {
+    skipToast('连续 ' + skipGuard.count + ' 首都打不开：请到设置 → 网盘 点一次「连接」');
+    vskStatus && vskStatus('');
     return false;
   }
   skipToast(text);
@@ -3133,10 +3134,24 @@ async function playIndex(i, { autoplay = true } = {}) {
   if (t.phone) await phEnsureUrl(t.fileName);
   bumpPlay(t);
   if (!t.davPath && /^dd:/.test(t.path || '')) t.davPath = t.path.slice(3);
+  // 每次换曲重置重试标记（同一首再点还能再试一次）
+  t.retried = false;
+
+  /* APE 浏览器解不了，静态部署没有转码服务：直接跳过并说明，别让它算作“加载失败” */
+  if ((t.format || '').toUpperCase() === 'APE') {
+    skipToNext(i, 'APE 需要转码，网页版不支持');
+    return;
+  }
+
+  /* 同一个文件连续失败两次才认定坏（临时断网/403 不背锅）；
+     而且只跳过“这一首”，不影响整个列表。 */
+  if (t.badCount >= 2) { skipToNext(i, '这个文件之前没加载成功'); return; }
+
   if (t.davPath) {
     try {
       await ddRefreshUrl(t);
       if (!t.playUrl) throw new Error('没拿到播放地址');
+
       if (!/^blob:/.test(t.playUrl)) {
         if (location.protocol === 'https:' && /^http:\/\//i.test(t.playUrl) && ddSwReady()) {
           // HTTPS 页面 + HTTP 网盘：交给 SW 同源代理，边下边播
@@ -3150,7 +3165,7 @@ async function playIndex(i, { autoplay = true } = {}) {
       const msg = ddErrText(e);
       el.meta.textContent = '这首打不开：' + msg;
       el.nowArtist.textContent = '网盘 · ' + msg;
-      t.broken = true;
+      t.badCount = (t.badCount || 0) + 1;
       skipToNext(i, '打不开（' + msg + '）');
       return;
     }
@@ -3164,6 +3179,7 @@ async function playIndex(i, { autoplay = true } = {}) {
   scrollToIndex(i);
   markActive();
   save('index', i);
+  t.badCount = 0;                  // 这次成功起播，清掉失败计数
   if (autoplay) {
     ensureAudioGraph();
     el.audio.play().catch(() => {});
@@ -3426,7 +3442,7 @@ el.audio.addEventListener('error', () => {
         el.nowArtist.textContent = [t.artist, t.tag].filter(Boolean).join(' · ') || '—';
         return;
       } catch (e2) {
-        t.broken = true;
+        t.badCount = (t.badCount || 0) + 1;
         skipToNext(state.index, '读不到这个文件（' + ddErrText(e2) + '）');
         return;
       }
@@ -5731,7 +5747,7 @@ const VOICE_WORDS = [
   '下一首', '上一首', '切歌', '换一首', '暂停', '停止', '停止播放', '继续', '继续播放',
   '播放', '开始', '静音', '大声一点', '小声一点', '大点声', '小点声',
   '音量大一点', '音量小一点', '音量大', '音量小',
-  '随机播放', '单曲循环', '顺序播放', '你好小黑', '你好小白',
+  '随机播放', '单曲循环', '顺序播放', '小黑小黑', '你好小黑', '你好小白',
 ];
 
 function voiceEditDist(a, b) {
@@ -5771,7 +5787,7 @@ function voiceFuzzyFix(text) {
 
 /* 词表（grammar）模式：把指令和歌手名喂给识别器，小模型会明显更准 */
 function vskBuildGrammar() {
-  const words = new Set(['[unk]', '你好小黑', '你好小白', '小黑', '小白',
+  const words = new Set(['[unk]', '小黑小黑', '你好小黑', '你好小白', '小黑', '小白',
                          '下一首', '上一首', '暂停', '继续', '继续播放', '停止', '停止播放',
                          '播放', '放一首', '我要听', '我想听', '大声一点', '小声一点',
                          '大点声', '小点声', '音量大', '音量小', '静音', '随机播放', '单曲循环']);
@@ -6227,7 +6243,7 @@ function voiceExecute(raw) {
 }
 
 /* ---------- 唤醒词 ---------- */
-const WAKE_RE = /你好[\s,，。.!！]*?小\s*(黑|白)/;
+const WAKE_RE = /(?:小黑[\s,，。.!！、]*小黑|你好[\s,，。.!！]*?小\s*(?:黑|白))/;   // 唤醒词「小黑小黑」；兼容老的「你好小黑/你好小白」
 const WAKE_WINDOW = 8000;          // 唤醒后多久内可以直接说指令
 const voiceCfg = {
   wake: false,        // 常驻唤醒
@@ -6250,7 +6266,7 @@ function wakeArm() {
   voiceShow('我在听…', '说「播放晴天」「下一首」等指令');
   voiceCfg.armTimer = setTimeout(() => {
     voiceCfg.armed = false;
-    voiceShow('先这样，需要时再叫我', '叫「你好小黑」或「你好小白」');
+    voiceShow('先这样，需要时再叫我', '叫「小黑小黑」');
   }, WAKE_WINDOW);
 }
 
@@ -6403,7 +6419,7 @@ function voiceBuildRec(continuous) {
       el.btnVoice.classList.toggle('wake', voiceCfg.wake);
     }
     if (voiceCfg.wake) {
-      voiceShow('待命中…', '叫「你好小黑」或「你好小白」后再说指令');
+      voiceShow('待命中…', '叫「小黑小黑」后再说指令');
     } else {
       voiceShow('在听…', VOICE_HINT);
     }
@@ -6518,7 +6534,7 @@ async function startWake() {
   save('voiceWake', true);
   voiceState.rec = voiceBuildRec(true);
   try { voiceState.rec.start(); } catch (e) { /* 已在跑 */ }
-  voiceShow('待命中…', '叫「你好小黑」或「你好小白」后再说指令');
+  voiceShow('待命中…', '叫「小黑小黑」后再说指令');
   if (el.btnVoice) el.btnVoice.classList.add('wake');
 }
 
@@ -8075,7 +8091,11 @@ async function plLoad() {
     });
   }
 
-  if (!fresh.length) { setStat('没匹配到（歌单 ' + names.length + ' 条，未命中 ' + miss + ' 条）'); return; }
+  if (!fresh.length) {
+    setStat('已处理 ' + names.length + ' 条：全部已在列表里或未匹配（未匹配 ' + miss + ' 条）');
+    renderWindow(true);
+    return;
+  }
 
   state.tracks = state.tracks.concat(fresh);
   state.allTracks = state.allTracks.concat(fresh);
@@ -8144,7 +8164,15 @@ async function ddAddFolder() {
         path: 'dd:' + it.path, davPath: it.path, remote: true,
       };
     });
-    if (!fresh.length) { phToast('这些歌已经在列表里了'); return; }
+    if (!fresh.length) {
+      renderWindow(true);
+      saveRemoteLib();
+      const dp0 = document.getElementById('davPop');
+      if (dp0) dp0.hidden = true;
+      settingsOpen(false);
+      phToast('已刷新：目录里 ' + items.length + ' 首都在列表里', 1, 1600);
+      return;
+    }
 
     state.tracks = state.tracks.concat(fresh);
     state.allTracks = state.allTracks.concat(fresh);
@@ -8927,7 +8955,7 @@ setTimeout(() => { applyCarGuard().catch(() => {}); }, 1500);
 /* 语音唤醒开关：设置里一行就能开/关，不用先点语音按钮 */
 function renderWakeStat() {
   const box = document.getElementById('wakeStat');
-  if (box) box.textContent = voiceCfg.wake ? '已开启 · 说「你好小黑」' : '关闭';
+  if (box) box.textContent = voiceCfg.wake ? '已开启 · 说「小黑小黑」' : '关闭';
 }
 
 function toggleWake() {
