@@ -5562,7 +5562,7 @@ const VOSK_CACHE = 'hb-vosk-model-v1';
 const vsk = {
   lib: false, model: null, ready: false, busy: false,
   rec: null, ctx: null, stream: null, proc: null, mute: null,
-  active: false, finalizing: false, gotText: false, pending: false,
+  active: false, finalizing: false, gotText: false, pending: false, abort: false,
   lastActivity: 0,
   vad: { speech: false, silence: 0, gotAny: false, startAt: 0 },
 };
@@ -5839,15 +5839,38 @@ async function vskStart() {
   if (!el.audio.paused) { try { el.audio.pause(); } catch (e) {} }
 
   if (vsk.active) return true;
-  if (!(await vskInit())) return false;
 
+  /* 必须先把语音条亮出来：首次要下 42MB 模型，不显示进度的话
+     用户只会看到“音乐停了、别的没反应”（线上实测过）。 */
+  vsk.abort = false;
+  voiceShow('准备语音…', '首次使用要下载中文模型（约 42MB，只下一次），请稍候');
+  if (el.btnVoice) el.btnVoice.classList.add('on');
+
+  const ready = await vskInit();
+  if (vsk.abort) { if (el.btnVoice) el.btnVoice.classList.remove('on'); return false; }
+  if (!ready) {
+    vskStatus('语音引擎没起来：检查网络后再点一次「语音」', 'err');
+    if (el.btnVoice) el.btnVoice.classList.remove('on');
+    setTimeout(() => { if (!vsk.active && el.voiceBar) el.voiceBar.hidden = true; }, 9000);
+    return false;
+  }
+  if (vsk.abort) { if (el.btnVoice) el.btnVoice.classList.remove('on'); return false; }
+
+  vskStatus('正在开麦克风…');
   let stream;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({
-      audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-    });
+    /* 部分安卓浏览器把授权弹窗关掉后 getUserMedia 会一直挂着不返回，
+       不加超时就会永远停在“正在开麦克风…”。 */
+    stream = await Promise.race([
+      navigator.mediaDevices.getUserMedia({
+        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      }),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('等待麦克风授权超时')), 15000)),
+    ]);
   } catch (e) {
-    vskStatus('麦克风打不开：' + (e.message || e), 'err');
+    vskStatus('麦克风打不开：' + (e.message || e) + '（请在浏览器设置里允许麦克风）', 'err');
+    if (el.btnVoice) el.btnVoice.classList.remove('on');
+    setTimeout(() => { if (!vsk.active && el.voiceBar) el.voiceBar.hidden = true; }, 9000);
     return false;
   }
 
@@ -5874,6 +5897,7 @@ async function vskStart() {
   voiceMeter.gotSound = false;
   voiceMeter._nudged = false;
 
+  if (el.voiceHint) el.voiceHint.textContent = VOICE_HINT;
   vskStatus('在听…说完停一下就会执行');
   if (el.btnVoice) el.btnVoice.classList.add('on');
   return true;
@@ -5927,7 +5951,9 @@ function voiceShow(text, hint) {
 
 function voiceHide() {
   voiceMeterStop();
+  vsk.abort = true;                      // 正在下模型/开麦时也能中止
   try { if (vsk.active) vskStop(); } catch (e) {}
+  if (el.btnVoice) el.btnVoice.classList.remove('on');
   if (el.voiceBar) el.voiceBar.hidden = true;
 }
 
