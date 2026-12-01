@@ -3287,7 +3287,7 @@ const VOSK_CACHE = 'hb-vosk-model-v1';
 const vsk = {
   lib: false, model: null, ready: false, busy: false,
   rec: null, ctx: null, stream: null, proc: null, mute: null,
-  active: false, finalizing: false, gotText: false, pending: false, abort: false,
+  active: false, finalizing: false, gotText: false, pending: false, abort: false, parts: [], flushTimer: null,
   lastActivity: 0,
   vad: { speech: false, silence: 0, gotAny: false, startAt: 0 },
 };
@@ -3450,8 +3450,17 @@ function vskMakeRec() {
   });
   rec.on('result', m => {
     const t = (m.result && m.result.text) || '';
-    if (t) vskHandleResult(t);
-    else if (vsk.finalizing) vskNoText();
+    if (t) {
+      /* 识别器自己会断句（“下一首”常被切成“下一”+“首”）。
+         先攒着，等 VAD 确认整句说完再一起执行。 */
+      vsk.parts.push(t);
+      vsk.gotText = true;
+      vskTouch();
+      if (vsk.finalizing) vskFlush();
+      else vskScheduleFlush();          // 识别器已经断句，再给 0.8s 看有没有后半句
+    } else if (vsk.finalizing && !vsk.parts.length) {
+      vskNoText();
+    }
   });
   rec.on('error', m => vskStatus('识别出错：' + (m.error || ''), 'err'));
   vsk.rec = rec;
@@ -3472,7 +3481,7 @@ function vskPush(chunk) {
 
   const bar = document.getElementById('voiceLevel');
   if (bar) bar.style.width = Math.min(100, Math.round(rms * 700)) + '%';
-  if (rms > 0.035) vskTouch();
+  if (rms > 0.012) vskTouch();
 
   if (rms > 0.02) { vsk.vad.speech = true; vsk.vad.silence = 0; vsk.vad.gotAny = true; }
   else if (vsk.vad.speech) { vsk.vad.silence += (chunk.length / 16000) * 1000; }
@@ -3488,13 +3497,39 @@ function vskFeed(ev) {
 
 /* 一句说完：只取最终结果，不停麦克风，继续听下一句 */
 function vskFinalize() {
-  if (vsk.finalizing || !vsk.pending) return;   // 已经出过结果了，别重复要
+  if (vsk.flushTimer) { clearTimeout(vsk.flushTimer); vsk.flushTimer = null; }
+  if (vsk.finalizing) return;
+  if (!vsk.pending && !vsk.parts.length) return;   // 没说过话
   vsk.finalizing = true;
   vskStatus('识别中…');
+  const hadParts = vsk.parts.length > 0;
   try { vsk.rec.retrieveFinalResult(); } catch (e) {}
   setTimeout(() => {
-    if (vsk.finalizing) vskNoText();     // 没有任何结果
-  }, 6000);
+    if (!vsk.finalizing) return;
+    if (vsk.parts.length) vskFlush();    // 已有内容：给 0.6s 收尾就执行
+    else vskNoText();                    // 确实一个字都没识别出来
+  }, hadParts ? 600 : 2500);
+}
+
+/* 识别器自己断句后，等 0.8s 没有新片段就执行；
+   这样「下一首」被切成「下一」+「首」时能拼回去，又不用等 VAD 的 1.2s。 */
+function vskScheduleFlush() {
+  if (vsk.flushTimer) clearTimeout(vsk.flushTimer);
+  vsk.flushTimer = setTimeout(() => {
+    vsk.flushTimer = null;
+    if (!vsk.active || !vsk.parts.length) return;
+    vskFlush();
+  }, 800);
+}
+
+/* 把本句攒下的片段拼起来执行 */
+function vskFlush() {
+  if (!vsk.parts.length) { vskNoText(); return; }
+  const text = vsk.parts.join('');
+  vsk.parts.length = 0;
+  vsk.pending = false;
+  vsk.finalizing = false;
+  vskHandleResult(text);
 }
 
 /* 一句没识别出文字：提示音 + 重置 VAD + 继续听 */
@@ -3511,10 +3546,6 @@ function vskNoText() {
 
 /* 识别文字 → 指令 */
 function vskHandleResult(text) {
-  /* 去重：每一句只认第一个结果。
-     vosk 有自己的断句（result 可能比我们的 VAD 更早到），所以不能只认 finalizing 期间的结果；
-     靠 pending 判断“这一句是否还没处理过”。 */
-  if (!vsk.pending) return;
   const clean = voiceTypoFix(text);
   vsk.pending = false;
   vsk.finalizing = false;
@@ -3544,15 +3575,21 @@ function vskDispatch(text) {
   const cmd = parseVoiceCommand(t);
   if (!cmd || cmd.action === 'none') return false;
 
-  // 歌手清单（≥3 首且不是精确歌名）
-  const hits = voiceArtistHits(t);
-  const titleHit = state.tracks.some(x => voiceNorm(x.title) === voiceNorm(t));
+  // 歌手清单（≥3 首且不是精确歌名）—— 用解析出来的「纯查询词」，别把「播放/的歌」带进去
+  const q = cmd.value || t;
+  const hits = voiceArtistHits(q);
+  const qpy = pySyls(voiceNorm(q));
+  const titleHit = state.tracks.some(x => {
+    if (voiceNorm(x.title) === voiceNorm(q)) return true;
+    const py = pyOfTrack(x);
+    return !!(qpy && py && py.t && sylSame(qpy, py.t));
+  });
   if (hits.length >= 3 && !titleHit) {
-    voiceShowArtistList(hits[0].track.artist || t, hits, t);
+    voiceShowArtistList(hits[0].track.artist || q, hits, q);
     return true;
   }
 
-  if (cmd.action === 'search' && !voiceFind(t).length) return false;
+  if (cmd.action === 'search' && !voiceFind(q).length) return false;
 
   voiceExecute(t);
   return true;
@@ -3617,6 +3654,8 @@ async function vskStart() {
   vsk.finalizing = false;
   vsk.gotText = false;
   vsk.pending = false;
+  vsk.parts.length = 0;
+  if (vsk.flushTimer) { clearTimeout(vsk.flushTimer); vsk.flushTimer = null; }
   vsk.vad = { speech: false, silence: 0, gotAny: false, startAt: Date.now() };
   vskTouch();
   voiceMeter.gotSound = false;
@@ -3632,6 +3671,8 @@ function vskEndSession(msg, beep) {
   vsk.active = false;
   vsk.finalizing = false;
   vsk.pending = false;
+  vsk.parts.length = 0;
+  if (vsk.flushTimer) { clearTimeout(vsk.flushTimer); vsk.flushTimer = null; }
   if (vsk.proc) { vsk.proc.onaudioprocess = null; try { vsk.proc.disconnect(); } catch (e) {} vsk.proc = null; }
   if (vsk.mute) { try { vsk.mute.disconnect(); } catch (e) {} vsk.mute = null; }
   if (vsk.stream) { vsk.stream.getTracks().forEach(t => t.stop()); vsk.stream = null; }
@@ -3659,6 +3700,85 @@ setInterval(() => {
 const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
 const VOICE_HINT = '可以说：播放晴天 / 下一首 / 大声一点 / 随机播放（说完停一下即执行）';
 const voiceState = { rec: null, listening: false, cands: [] };
+
+/* ================= 拼音层（离线同音纠错） =================
+   识别听错字时（消愁→小丑、半吨兄弟→半蹲兄弟），拼音往往还是对的。
+   表在 assets/vendor/hb-pinyin.js（约 54KB，纯本地）。 */
+function pySyls(str) {
+  if (!window.HBPin) return null;
+  return HBPin.syls(String(str || ''));
+}
+function pyKey(str) {
+  const a = pySyls(str);
+  if (!a) return '';
+  return a.map(r => r[0]).join('');
+}
+/* 同一位置：任一种读音相同即可 */
+function sylEq(x, y) {
+  for (let i = 0; i < x.length; i++) if (y.indexOf(x[i]) >= 0) return true;
+  return false;
+}
+/* 音节级编辑距离（替换/增/删），超过 max 就提前返回 */
+function sylDist(a, b, max) {
+  const n = a.length, m = b.length;
+  if (Math.abs(n - m) > max) return max + 1;
+  let prev = new Array(m + 1);
+  for (let j = 0; j <= m; j++) prev[j] = j;
+  for (let i = 1; i <= n; i++) {
+    const cur = new Array(m + 1);
+    cur[0] = i;
+    let rowMin = i;
+    for (let j = 1; j <= m; j++) {
+      const sub = sylEq(a[i - 1], b[j - 1]) ? 0 : 1;
+      const v = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + sub);
+      cur[j] = v;
+      if (v < rowMin) rowMin = v;
+    }
+    if (rowMin > max) return max + 1;
+    prev = cur;
+  }
+  return prev[m];
+}
+/* b 是否为 a 的连续片段 */
+function sylInside(short, long) {
+  if (!short.length || short.length > long.length) return false;
+  for (let i = 0; i + short.length <= long.length; i++) {
+    let ok = true;
+    for (let k = 0; k < short.length; k++) {
+      if (!sylEq(short[k], long[i + k])) { ok = false; break; }
+    }
+    if (ok) return true;
+  }
+  return false;
+}
+function sylSame(a, b) { return a.length === b.length && sylInside(a, b); }
+
+/* 曲库拼音缓存：按 track 对象缓存，曲库换了自动失效 */
+let pyTrackCache = new WeakMap();
+function pyOfTrack(t) {
+  if (!t) return null;
+  let v = pyTrackCache.get(t);
+  if (v) return v;
+  v = { t: pySyls(voiceNorm(t.title)), a: pySyls(voiceNorm(t.artist)) };
+  pyTrackCache.set(t, v);
+  return v;
+}
+
+/* ---------- 别名学习：听错过的词 → 用户实际选的歌 ---------- */
+const ALIAS_KEY = 'hb-voice-alias';
+let voiceAlias = (() => {
+  try { return JSON.parse(localStorage.getItem(ALIAS_KEY) || '{}') || {}; } catch (e) { return {}; }
+})();
+function aliasSave(heard, title) {
+  const k = voiceNorm(voiceClean(heard || ''));
+  const v = voiceNorm(title || '');
+  if (!k || !v || k === v || k.length < 2) return;
+  if (voiceAlias[k] === v) return;
+  voiceAlias[k] = v;
+  const keys = Object.keys(voiceAlias);
+  if (keys.length > 300) delete voiceAlias[keys[0]];
+  try { localStorage.setItem(ALIAS_KEY, JSON.stringify(voiceAlias)); } catch (e) {}
+}
 
 function voiceNorm(s) {
   return String(s || '').toLowerCase()
@@ -3691,6 +3811,62 @@ function voiceClean(raw) {
   return s;
 }
 
+/* 指令词的拼音形态：字听错也能认（夏一首 / 下移手 都是 xiayishou） */
+const PY_CMDS = [
+  [/^(zanting|tingzhi|biefang|tingyixia)$/, 'pause'],
+  [/^(jixu|jiezhefang|huifubofang|kaishifang)$/, 'resume'],
+  [/^(xiayishou|xiayiqu|huanyishou|qiege|tiaoguo|xiage)$/, 'next'],
+  [/^(shangyishou|shangyiqu|huiqianshou|shangge)$/, 'prev'],
+  [/^(dasheng|dashengyidian|shengyindadian|tiaoda|dashengyidianer)$/, 'volup'],
+  [/^(xiaosheng|xiaoshengyidian|shengyindiaoxiao|tiaoxiao)$/, 'voldown'],
+  [/^(suiji|suibianfang|suijibofang)$/, 'shuffle'],
+  [/^(danquxunhuan)$/, 'single'],
+  [/^(shunxubofang)$/, 'order'],
+  [/^(bofang|fang|jixu)$/, 'resume'],            // 只说“播放 / 放”＝继续放
+];
+/* 点播动词的拼音（按音节切，长的优先） */
+const PY_VERBS = ['bofangyixia', 'woxiangting', 'woyaoting', 'fangyishou', 'tingyixia',
+  'sousuoyixia', 'zhaoyixia', 'fangyige', 'bobao', 'bofang', 'sousuo', 'laiyishou',
+  'fang', 'ting', 'sou', 'zhao', 'lai', 'huan'];
+
+function pyOfText(str) {
+  const t = String(str || '').replace(/[^\u4e00-\u9fffa-zA-Z0-9]/g, '');
+  const a = pySyls(t);
+  if (!a || !a.length) return null;
+  return { text: t, syls: a, flat: a.map(r => r[0]) };
+}
+
+/** 返回 {action...} 或 null（拼音层没把握时交回字面结果） */
+function parseVoiceByPinyin(raw) {
+  const it = pyOfText(raw);
+  if (!it) return null;
+  const whole = it.flat.join('');
+
+  for (const [re, act] of PY_CMDS) if (re.test(whole)) return { action: act };
+
+  // 动词 + 内容：按音节个数切回中文
+  let bestK = 0;
+  for (const v of PY_VERBS) {
+    for (let k = 1; k <= Math.min(5, it.flat.length - 1); k++) {
+      if (it.flat.slice(0, k).join('') === v && k > bestK) bestK = k;
+    }
+  }
+  if (!bestK) return null;
+
+  let rest = it.text.slice(bestK);
+  // 尾部「的歌 / 的歌曲 / 的音乐」（含听错成「德歌」的情况）
+  rest = rest.replace(/(的歌曲|的歌|的音乐)$/, '');
+  const tail = pySyls(rest);
+  if (tail && tail.length >= 2) {
+    const f = tail.map(r => r[0]);
+    if (f[f.length - 2] === 'de' && /^(ge|qu|gequ|yinyue)$/.test(f[f.length - 1])) {
+      rest = rest.slice(0, rest.length - 2);
+    }
+  }
+  if (!rest) return { action: 'resume' };          // 只说“播放”＝继续放
+  return { action: 'search', value: rest };
+}
+
 /** 把一句话解析成指令 */
 function parseVoiceCommand(raw) {
   const t = String(raw || '').replace(/\s/g, '');
@@ -3705,6 +3881,10 @@ function parseVoiceCommand(raw) {
   if (/随机|随便放/.test(t)) return { action: 'mode', value: 'shuffle' };
   if (/单曲循环/.test(t)) return { action: 'mode', value: 'single' };
   if (/顺序播放/.test(t)) return { action: 'mode', value: 'order' };
+
+  /* 拼音兜底：整句指令词被听错（夏一首→下一首）或动词被听错（播报→播放） */
+  const pcmd = parseVoiceByPinyin(raw);
+  if (pcmd) return pcmd;
 
   const q = voiceClean(raw);
   if (q) return { action: 'search', value: q };
@@ -3732,26 +3912,60 @@ function voiceFind(query) {
     return out.slice(0, 8);
   };
 
+  /* 0) 学过的别名优先（上次听错、用户选过哪首） */
+  const al = voiceAlias[voiceNorm(voiceClean(query))];
+  if (al) {
+    const hit = search(al);
+    if (hit.length) return hit.map(c => ({ ...c, score: 1, alias: true }));
+  }
+
   let cands = search(query);
   if (cands.length) return cands;
 
   // 兜底：把口语残留的「听 / 放 / 要听」去掉再来一次
   const stripped = String(query).replace(/^(听|放|要听|想听|来个|来段)\s*/, '');
   if (stripped && stripped !== query) cands = search(stripped);
-  return cands;
+  if (cands.length) return cands;
+
+  /* 1) 拼音匹配：字不对、音还对 */
+  const qs = pySyls(voiceNorm(stripped || query));
+  if (!qs || !qs.length) return [];
+  const out = [];
+  state.tracks.forEach((t, i) => {
+    const py = pyOfTrack(t);
+    if (!py) return;
+    let score = 0;
+    if (py.t && sylSame(qs, py.t)) score = 0.95;
+    else if (py.t && sylInside(qs, py.t)) score = 0.9;
+    else if (py.t && qs.length >= 3 && sylInside(py.t, qs)) score = 0.84;
+    else if (py.t && qs.length >= 3 && sylDist(qs, py.t, 1) <= 1) score = 0.8;
+    else if (py.a && sylSame(qs, py.a)) score = 0.75;
+    else if (py.a && qs.length >= 2 && sylInside(qs, py.a)) score = 0.68;
+    if (score > 0) out.push({ i, score, track: t, py: true });
+  });
+  out.sort((a, b) => b.score - a.score);
+  return out.slice(0, 8);
 }
 
 /* 语音说歌手名：把这位歌手的所有歌列出来，可多选，一次性播或存成歌单 */
 function voiceArtistHits(q) {
   const nq = voiceNorm(q);
   if (!nq || nq.length < 2) return [];
+  const qs = pySyls(nq);
   const out = [];
   state.tracks.forEach((t, i) => {
     const na = voiceNorm(t.artist);
     if (!na) return;
-    if (na === nq || na.includes(nq) || (nq.includes(na) && na.length >= 2)) out.push({ i, track: t });
+    if (na === nq || na.includes(nq) || (nq.includes(na) && na.length >= 2)) { out.push({ i, track: t }); return; }
+    // 同音歌手名（半吨兄弟 → 半蹲兄弟）
+    const py = pyOfTrack(t);
+    if (qs && py && py.a && (sylSame(qs, py.a) || soleCheck(qs, py.a))) out.push({ i, track: t, py: true });
   });
   return out;
+}
+/* 歌手名的宽松拼音判等：整串相同或互为片段 */
+function soleCheck(a, b) {
+  return sylInside(a, b) || (a.length >= 3 && sylInside(b, a));
 }
 
 function voiceShowArtistList(name, hits, query) {
@@ -3841,6 +4055,7 @@ function voiceShowCands(cands, query) {
     const b = document.createElement('button');
     b.textContent = [c.track.title, c.track.artist].filter(Boolean).join(' - ').slice(0, 26);
     b.addEventListener('click', () => {
+      if (query) aliasSave(query, c.track.title);    // 记住“听成什么 → 其实是这首”
       playIndex(c.i);
       voiceShow('正在播放：' + c.track.title, '再说一句：下一首 / 暂停');
     });
@@ -3886,7 +4101,12 @@ function voiceExecute(raw) {
     case 'search': {
       // 先说歌手名：列出他所有的歌，可多选
       const hits = voiceArtistHits(cmd.value);
-      const titleHit = state.tracks.some(t => voiceNorm(t.title) === voiceNorm(cmd.value));
+      const tq = pySyls(voiceNorm(cmd.value));
+      const titleHit = state.tracks.some(t => {
+        if (voiceNorm(t.title) === voiceNorm(cmd.value)) return true;
+        const py = pyOfTrack(t);
+        return !!(tq && py && py.t && sylSame(tq, py.t));
+      });
       if (hits.length >= 3 && !titleHit) {
         const name = hits[0].track.artist || cmd.value;
         voiceShowArtistList(name, hits, cmd.value);
@@ -3899,6 +4119,7 @@ function voiceExecute(raw) {
       }
       const strong = cands[0];
       if (strong.score >= 0.85) {
+        if (strong.py && cands.length === 1) aliasSave(cmd.value, strong.track.title);
         playIndex(strong.i);
         voiceShow('正在播放：' + strong.track.title + (strong.track.artist ? ' - ' + strong.track.artist : ''),
                   cands.length > 1 ? '还有 ' + (cands.length - 1) + ' 个相近的，要不要换一个？' : VOICE_HINT);
