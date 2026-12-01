@@ -7,9 +7,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>黑白音乐</title>
-<link rel="manifest" href="manifest.webmanifest?v=20261130225050">
+<link rel="manifest" href="manifest.webmanifest?v=20261201203122">
 <link rel="apple-touch-icon" href="assets/icon-180.png">
-<link rel="stylesheet" href="assets/style.css?v=20261130225050">
+<link rel="stylesheet" href="assets/style.css?v=20261201203122">
 </head>
 <body>
 <header class="topbar">
@@ -198,9 +198,6 @@
         <button class="set-row" data-act="voice">
           <span>语音播放</span><em>说话点歌</em>
         </button>
-        <button class="set-row" data-act="wake">
-          <span>语音唤醒</span><em id="wakeStat">关闭</em>
-        </button>
         <button class="set-row" data-act="carguard">
           <span>车机防误拨</span><em id="carStat">已启用</em>
         </button>
@@ -377,10 +374,6 @@
       用本机推理识别中文，语音不出设备、不依赖 Google 服务。
       识别库和中文模型都随播放器发布，<b>第一次需加载 42MB 模型</b>（之后缓存在手机上，秒开）。
     </p>
-    <label class="wake-row" style="margin-top:10px">
-      <input type="checkbox" id="vskGrammar" checked>
-      <span>词表模式（只认指令和歌手名，准确率更高；关掉则能识别任意歌名）</span>
-    </label>
     <div class="fx-foot">
       <button class="text-btn on" id="vskInit">初始化 / 重新加载</button>
       <button class="text-btn" id="vskClear">清除模型缓存</button>
@@ -517,10 +510,6 @@
     </div>
     <div class="voice-level" title="麦克风电平"><i id="voiceLevel"></i></div>
     <div class="voice-hint" id="voiceHint">可以说：播放晴天 / 下一首 / 大声一点 / 随机播放</div>
-    <label class="wake-row">
-      <input type="checkbox" id="voiceWake">
-      <span>常驻唤醒「你好小黑 / 你好小白」</span>
-    </label>
     <input id="voiceInput" class="voice-input" type="text" spellcheck="false" autocomplete="off"
            placeholder="没有麦克风？直接输入指令回车，例如：播放晴天">
   </div>
@@ -529,7 +518,7 @@
 <audio id="audio" preload="metadata" crossorigin="anonymous"></audio>
 <input id="filePicker" type="file" accept="audio/*,.mp3,.wav,.flac,.m4a,.ape,.ogg" multiple hidden>
   <input id="folderPicker" type="file" webkitdirectory directory multiple hidden>
-<script src="assets/fx-core.js?v=20261130225050"></script>
-<script src="assets/app.js?v=20261130225050"></script>
+<script src="assets/fx-core.js?v=20261201203122"></script>
+<script src="assets/app.js?v=20261201203122"></script>
 </body>
 </html>
