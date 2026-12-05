@@ -14,6 +14,7 @@ const state = {
   volume: 0.8,
   renderedFrom: -1,
   renderedTo: -1,
+  queueTracks: [],         // 点歌台「追加到下一首」的队列（先点先放）
 };
 
 const el = {
@@ -914,12 +915,52 @@ function nextIndex(step) {
   return (state.index + step + n) % n;
 }
 
+/* ---------- 追加队列：点歌台 / 歌手清单都往这里加 ---------- */
+function queueAddOne(t) {
+  if (!t || !t.path) return false;
+  if (state.queueTracks.some(x => x.path === t.path)) return false;
+  state.queueTracks.push(t);
+  renderKtvFoot();
+  return true;
+}
+
+function queueAddMany(list) {
+  let n = 0;
+  (list || []).forEach(t => { if (queueAddOne(t)) n++; });
+  renderKtvFoot();
+  return n;
+}
+
+/* 放队列里的下一首；不在当前列表里就插到正在播的后面，保证看得见 */
+function queueNextTrack() {
+  if (!state.queueTracks.length) return false;
+  const t = state.queueTracks.shift();
+  renderKtvFoot();
+  let i = state.tracks.findIndex(x => x && x.path === t.path);
+  if (i < 0) {
+    const at = state.index >= 0 ? state.index + 1 : 0;
+    state.tracks.splice(at, 0, t);
+    el.spacer.style.height = (state.tracks.length * ROW_H) + 'px';
+    el.empty.hidden = state.tracks.length > 0;
+    renderWindow(true);
+    i = at;
+  }
+  playIndex(i);
+  return true;
+}
+
+function nextOrQueue(step) {
+  if (step > 0 && state.queueTracks.length) { queueNextTrack(); return; }
+  playIndex(nextIndex(step));
+}
+
 function onEnded() {
   if (state.mode === 'single') {
     el.audio.currentTime = 0;
     el.audio.play().catch(() => {});
     return;
   }
+  if (state.queueTracks.length) { queueNextTrack(); return; }
   const i = nextIndex(1);
   if (i >= 0) playIndex(i);
 }
@@ -982,7 +1023,7 @@ function updateMediaSession(t) {
   navigator.mediaSession.setActionHandler('play', () => el.audio.play());
   navigator.mediaSession.setActionHandler('pause', () => el.audio.pause());
   navigator.mediaSession.setActionHandler('previoustrack', () => playIndex(nextIndex(-1)));
-  navigator.mediaSession.setActionHandler('nexttrack', () => playIndex(nextIndex(1)));
+  navigator.mediaSession.setActionHandler('nexttrack', () => nextOrQueue(1));
 }
 
 /* ---------- 事件绑定 ---------- */
@@ -1010,7 +1051,7 @@ el.rows.addEventListener('click', ev => {
 
 el.btnPlay.addEventListener('click', togglePlay);
 el.btnPrev.addEventListener('click', () => playIndex(nextIndex(-1)));
-el.btnNext.addEventListener('click', () => playIndex(nextIndex(1)));
+el.btnNext.addEventListener('click', () => nextOrQueue(1));
 
 /* 底部语音键：点一下开始听，常驻唤醒时等于「现在就说」 */
 (() => {
@@ -2046,7 +2087,7 @@ function renderFxUI(skipPresets) {
 
 /* ---------- 歌词 / 音效 事件 ---------- */
 function closePanels() {
-  ['fxPop', 'spacePop', 'outPop', 'scanPop', 'importPop', 'davPop'].forEach(id => {
+  ['fxPop', 'spacePop', 'outPop', 'scanPop', 'importPop', 'davPop', 'ktvPop'].forEach(id => {
     const p = document.getElementById(id);
     if (p) p.hidden = true;
   });
@@ -3970,7 +4011,7 @@ function soleCheck(a, b) {
 
 function voiceShowArtistList(name, hits, query) {
   document.querySelectorAll('.voice-cands, .va-list, .va-acts').forEach(n => n.remove());
-  voiceShow('歌手「' + name + '」共 ' + hits.length + ' 首，选好点播放：',
+  voiceShow('歌手「' + name + '」共 ' + hits.length + ' 首，勾好点「加入队列」：',
     query ? '识别为「' + query + '」' : '');
 
   const list = document.createElement('div');
@@ -4016,33 +4057,14 @@ function voiceShowArtistList(name, hits, query) {
     const idxs = [...list.querySelectorAll('input:checked')].map(x => Number(x.dataset.i));
     if (!idxs.length) { voiceShow('一个都没选', VOICE_HINT); return; }
     const tracks = idxs.map(i => state.tracks[i]).filter(Boolean);
-    const plName = '语音：' + name + '（' + tracks.length + '）';
-    let pl = lib.playlists.find(x => x.name === plName);
-    if (!pl) { pl = { id: 'pl' + Date.now().toString(36), name: plName, items: [] }; lib.playlists.push(pl); }
-    pl.items = tracks.map(snapTrack);
-    saveLib();
-    renderLibUI();
+    if (!tracks.length) { voiceShow('这些歌不在当前列表里', VOICE_HINT); return; }
+    queueAddMany(tracks);
     document.querySelectorAll('.va-list, .va-acts').forEach(n => n.remove());
-    setView('pl', pl.id);
-    playIndex(0);
-    voiceShow('开始播放 ' + tracks.length + ' 首（' + name + '）', '说「下一首」继续');
+    queueNextTrack();
+    voiceShow('已加入队列 ' + tracks.length + ' 首（' + name + '），开始播放', '说「下一首」继续');
   });
 
-  const saveBtn = document.createElement('button');
-  saveBtn.className = 'text-btn';
-  saveBtn.textContent = '存成歌单';
-  saveBtn.addEventListener('click', () => {
-    const idxs = [...list.querySelectorAll('input:checked')].map(x => Number(x.dataset.i));
-    if (!idxs.length) { voiceShow('一个都没选', VOICE_HINT); return; }
-    const tracks = idxs.map(i => state.tracks[i]).filter(Boolean);
-    const pl = { id: 'pl' + Date.now().toString(36), name: name.slice(0, 20), items: tracks.map(snapTrack) };
-    lib.playlists.push(pl);
-    saveLib();
-    renderLibUI();
-    voiceShow('已存成歌单「' + pl.name + '」（' + tracks.length + ' 首）', '设置 → 我的歌单里可以找到');
-  });
-
-  acts.append(playSel, playOne, pickAll, saveBtn);
+  acts.append(playSel, playOne, pickAll);
   el.voiceBar.append(list, acts);
 }
 
@@ -4483,6 +4505,15 @@ function saveLib() {
   save('playlists', lib.playlists);
 }
 
+/* 只留「我喜欢」和自己/内置的歌单：清掉以前自动生成的「热门N」「语音：xxx」 */
+(function pruneAutoPlaylists() {
+  const keep = (lib.playlists || []).filter(p => !/^(热门\d+|语音：)/.test(p.name || ''));
+  if (keep.length !== (lib.playlists || []).length) {
+    lib.playlists = keep;
+    saveLib();
+  }
+})();
+
 function isLiked(t) {
   return !!t && lib.likes.some(x => x.path === t.path);
 }
@@ -4702,7 +4733,7 @@ document.querySelectorAll('[data-act="yongcun"]').forEach(b => {
   });
 });
 
-/* ---------- 播放次数 & 热门歌单 ----------
+/* ---------- 播放次数（只统计，用于以后可能的热度排序） ----------
    热度 = 本地播放次数（权重最高）+ 喜欢 + 在列表里的靠前程度。
    列表顺序本身来自原歌单（0001、0002… 通常就是热度序），所以第一次生成
    也能得到一个合理的“前 200 首”，之后会越来越贴合你自己的口味。 */
@@ -4717,37 +4748,6 @@ function bumpPlay(t) {
     keys.sort((a, b) => plays[a] - plays[b]).slice(0, 1000).forEach(k => delete plays[k]);
   }
   save('plays', plays);
-}
-
-function hotScore(t, index, total) {
-  const p = plays[t.path] || 0;
-  const liked = isLiked(t) ? 1 : 0;
-  const order = total > 0 ? (1 - index / total) : 0;   // 越靠前越高（0~1）
-  return p * 20 + liked * 12 + order * 6;
-}
-
-function buildHotPlaylist(n = 200) {
-  if (!state.tracks.length) { phToast('曲库里还没有歌'); return null; }
-  const total = state.tracks.length;
-  const ranked = state.tracks
-    .map((t, i) => ({ t, i, s: hotScore(t, i, total) }))
-    .sort((a, b) => b.s - a.s)
-    .slice(0, Math.min(n, total));
-
-  const name = '热门' + ranked.length;
-  let pl = lib.playlists.find(x => x.name === name);
-  if (!pl) {
-    pl = { id: 'pl' + Date.now().toString(36), name, items: [] };
-    lib.playlists.push(pl);
-  }
-  pl.items = ranked.map(r => snapTrack(r.t));
-  saveLib();
-  renderLibUI();
-
-  const stat = document.getElementById('hotStat');
-  if (stat) stat.textContent = '已生成 ' + pl.items.length + ' 首';
-  phToast('已生成歌单「' + name + '」（' + pl.items.length + ' 首）', 1, 2400);
-  return pl;
 }
 
 /* 导出当前歌单为 m3u（可直接用「按歌单加载」再导回来） */
@@ -4765,16 +4765,6 @@ function exportPlaylistM3u(pl) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
-
-document.querySelectorAll('[data-act="hot200"]').forEach(b => {
-  b.addEventListener('click', () => {
-    const pl = buildHotPlaylist(200);
-    if (pl) {
-      settingsOpen(false);
-      setView('pl', pl.id);
-    }
-  });
-});
 
 function setView(type, id) {
   view.type = type;
@@ -6771,4 +6761,218 @@ document.querySelectorAll('[data-act="wake"]').forEach(b => {
   b.addEventListener('click', toggleWake);
 });
 
+/* ============================================================
+   点歌台：拼音首字母 / 歌名 / 歌手 → 追加到下一首
+   ============================================================ */
+let ktvCache = { src: null, rows: [] };
 
+function ktvRows() {
+  if (ktvCache.src === state.allTracks) return ktvCache.rows;
+  const rows = state.allTracks.map(t => {
+    const tn = voiceNorm(t.title);
+    const an = voiceNorm(t.artist);
+    const ts = pySyls(tn) || [];
+    const as = pySyls(an) || [];
+    return {
+      t, tn, an,
+      ti: ts.map(r => (r[0] || '')[0] || '').join(''),   // 歌名首字母
+      tp: ts.map(r => r[0] || '').join(''),              // 歌名全拼
+      ai: as.map(r => (r[0] || '')[0] || '').join(''),   // 歌手首字母
+      ap: as.map(r => r[0] || '').join(''),              // 歌手全拼
+    };
+  });
+  ktvCache = { src: state.allTracks, rows };
+  return rows;
+}
+
+function ktvFind(q) {
+  const s = String(q || '').trim().toLowerCase().replace(/\s+/g, '');
+  if (!s) return { list: [], artist: null, artistAll: [] };
+  const ascii = /^[a-z0-9]+$/.test(s);
+  const rows = ktvRows();
+  const hits = [];
+  const byArtist = [];
+
+  rows.forEach(r => {
+    let aHit = 0;
+    if (ascii) {
+      if (r.ai && r.ai === s) aHit = 3;
+      else if (r.ai && s.length >= 2 && r.ai.startsWith(s)) aHit = 2;
+      else if (r.ap && s.length >= 4 && r.ap.startsWith(s)) aHit = 1;
+    } else {
+      if (r.an && r.an === s) aHit = 3;
+      else if (r.an && r.an.includes(s)) aHit = 2;
+    }
+    if (aHit) byArtist.push({ r, aHit });
+
+    let score = 0;
+    if (ascii) {
+      if (r.ti && r.ti === s) score = 100;
+      else if (r.ti && r.ti.startsWith(s)) score = 94;
+      else if (r.tp && r.tp.startsWith(s)) score = 88;
+      else if (r.ti && r.ti.includes(s)) score = 84;
+      else if (r.tp && r.tp.includes(s)) score = 76;
+      else if (r.tn && r.tn.includes(s)) score = 70;
+    } else {
+      if (r.tn === s) score = 100;
+      else if (r.tn && r.tn.includes(s)) score = 92;
+    }
+    if (score) hits.push({ r, score });
+  });
+
+  hits.sort((a, b) => b.score - a.score);
+  byArtist.sort((a, b) => b.aHit - a.aHit);
+  const artistName = byArtist.length ? (byArtist[0].r.t.artist || '') : '';
+  const artistAll = artistName ? byArtist.filter(x => (x.r.t.artist || '') === artistName).map(x => x.r) : [];
+  return { list: hits, artist: artistAll.length >= 2 ? artistName : null, artistAll };
+}
+
+function ktvRowEl(t) {
+  const row = document.createElement('div');
+  row.className = 'ktv-row';
+  const tt = document.createElement('span');
+  tt.className = 'ktv-t';
+  tt.textContent = t.title || '(未知)';
+  const aa = document.createElement('span');
+  aa.className = 'ktv-a';
+  aa.textContent = t.artist || '';
+  const add = document.createElement('button');
+  add.className = 'text-btn ktv-add';
+  add.textContent = '追加';
+  const doAdd = (ev) => {
+    if (ev) ev.stopPropagation();
+    if (!queueAddOne(t)) { phToast('已经在队列里了', 1, 1200); return; }
+    phToast('已追加到下一首：' + (t.title || ''), 1, 1400);
+    if (state.index < 0) queueNextTrack();       // 还没在放歌：直接开始
+  };
+  add.addEventListener('click', doAdd);
+  row.addEventListener('click', doAdd);
+  row.append(tt, aa, add);
+  return row;
+}
+
+function renderKtvFoot() {
+  const box = document.getElementById('ktvQueueCnt');
+  if (box) box.textContent = '队列 ' + state.queueTracks.length + ' 首';
+}
+
+function ktvRender() {
+  const list = document.getElementById('ktvList');
+  const stat = document.getElementById('ktvStat');
+  const q = document.getElementById('ktvQ');
+  if (!list || !q) return;
+  const res = ktvFind(q.value);
+  list.replaceChildren();
+
+  if (!q.value.trim()) {
+    if (stat) stat.textContent = '输入字母找歌，点一下就「追加到下一首」';
+    return;
+  }
+
+  if (res.artist) {
+    const head = document.createElement('div');
+    head.className = 'ktv-row head';
+    const t = document.createElement('span');
+    t.className = 'ktv-t';
+    t.textContent = '歌手「' + res.artist + '」共 ' + res.artistAll.length + ' 首';
+    const b = document.createElement('button');
+    b.className = 'text-btn ktv-add';
+    b.textContent = '全部追加';
+    b.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      const n = queueAddMany(res.artistAll.map(r => r.t));
+      phToast(n ? '已追加 ' + n + ' 首到下一首' : '这些已经在队列里了', 1, 1600);
+      if (state.index < 0) queueNextTrack();
+    });
+    head.append(t, b);
+    list.appendChild(head);
+    res.artistAll.slice(0, 60).forEach(r => list.appendChild(ktvRowEl(r.t)));
+  }
+
+  const rest = res.list
+    .filter(x => !res.artist || (x.r.t.artist || '') !== res.artist)
+    .slice(0, 60);
+  rest.forEach(x => list.appendChild(ktvRowEl(x.r.t)));
+
+  if (stat) {
+    if (res.list.length) {
+      stat.textContent = '找到 ' + res.list.length + ' 首' +
+        (res.list.length > 1 ? '，继续输入字母可缩小范围' : '，点一下加入下一首');
+    } else if (res.artist) {
+      stat.textContent = '歌手「' + res.artist + '」共 ' + res.artistAll.length + ' 首';
+    } else {
+      stat.textContent = '还没有匹配，继续输入字母（如 xc → 消愁）';
+    }
+  }
+}
+
+/* 键盘弹出时可视高度会变小：把面板高度压在可视区域内，输入框和结果都不会被挡 */
+function ktvFitViewport() {
+  const pop = document.getElementById('ktvPop');
+  if (!pop || pop.hidden) return;
+  const vv = window.visualViewport;
+  if (!vv) return;
+  const top = pop.getBoundingClientRect().top;
+  const room = vv.height - top - 12;
+  if (room > 140) pop.style.maxHeight = Math.min(room, window.innerHeight * 0.72) + 'px';
+}
+
+function ktvOpen(show) {
+  const pop = document.getElementById('ktvPop');
+  if (!pop) return;
+  if (!show) {
+    pop.hidden = true;
+    pop.style.maxHeight = '';
+    const q0 = document.getElementById('ktvQ');
+    if (q0) { try { q0.blur(); } catch (e) {} }
+    return;
+  }
+  closePanels();
+  pop.hidden = false;
+  renderKtvFoot();
+  ktvFitViewport();
+  const q = document.getElementById('ktvQ');
+  if (q) {
+    q.value = '';
+    ktvRender();
+    setTimeout(() => { try { q.focus(); } catch (e) {} }, 60);
+  }
+  if (window.visualViewport && !window.__ktvVvBound) {
+    window.__ktvVvBound = true;
+    window.visualViewport.addEventListener('resize', ktvFitViewport);
+    window.visualViewport.addEventListener('scroll', ktvFitViewport);
+  }
+}
+
+(() => {
+  const btn = document.getElementById('btnKtv');
+  if (btn) btn.addEventListener('click', () => {
+    const pop = document.getElementById('ktvPop');
+    ktvOpen(!pop || pop.hidden);
+  });
+  const close = document.getElementById('ktvClose');
+  if (close) close.addEventListener('click', () => ktvOpen(false));
+
+  const q = document.getElementById('ktvQ');
+  if (q) {
+    let tm = null;
+    q.addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(ktvRender, 90); });
+    q.addEventListener('keydown', (ev) => {
+      if (ev.key !== 'Enter') return;
+      const res = ktvFind(q.value);
+      const first = res.list[0] ? res.list[0].r.t : (res.artistAll[0] ? res.artistAll[0].t : null);
+      if (!first) return;
+      if (!queueAddOne(first)) { phToast('已经在队列里了', 1, 1200); return; }
+      phToast('已追加到下一首：' + (first.title || ''), 1, 1400);
+      if (state.index < 0) queueNextTrack();
+    });
+  }
+
+  const clear = document.getElementById('ktvClear');
+  if (clear) clear.addEventListener('click', () => {
+    const n = state.queueTracks.length;
+    state.queueTracks.length = 0;
+    renderKtvFoot();
+    phToast(n ? '已清空队列（' + n + ' 首）' : '队列本来就是空的', 1, 1200);
+  });
+})();

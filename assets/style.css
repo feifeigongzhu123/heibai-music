@@ -1036,6 +1036,38 @@ body.bg-custom::after {
 }
 .set-input:focus { border-color: #3a3a46; }
 
+/* ---------- 点歌台 ---------- */
+.ktv-pop:not([hidden]) {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(var(--player-h) + 14px);
+  width: 480px;
+  max-height: 70vh;
+  display: flex;
+  flex-direction: column;
+  background: #101013;
+  border: 1px solid #24242a;
+  border-radius: 10px;
+  padding: 14px 18px;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, .65);
+  z-index: 26;
+}
+.ktv-stat { font-size: 12px; color: var(--dim); margin: 8px 0; }
+.ktv-list { overflow-y: auto; min-height: 0; display: flex; flex-direction: column; gap: 4px; padding-right: 2px; }
+.ktv-row {
+  display: flex; align-items: center; gap: 8px;
+  padding: 9px 10px; border: 1px solid #222228; border-radius: 6px;
+  font-size: 13px; color: var(--text); cursor: pointer;
+}
+.ktv-row:hover { border-color: #3a3a44; }
+.ktv-row .ktv-t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ktv-row .ktv-a { flex: 0 0 auto; max-width: 36%; color: var(--dim); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ktv-row .ktv-add { flex: 0 0 auto; }
+.ktv-row.head { background: #17171c; border-color: #2a2a33; cursor: default; }
+.ktv-row.head .ktv-t { color: var(--dim); font-size: 12px; }
+.ktv-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; color: var(--dim); font-size: 12px; }
+
 /* ---------- 网盘（WebDAV） ---------- */
 .dav-pop:not([hidden]) {
   position: fixed;
@@ -1171,12 +1203,12 @@ body.bg-custom::after {
   .volume .bar.small { width: 60px; }
 
   /* 弹层铺满宽度，别溢出屏幕 */
-  .fx-pop, .out-pop, .space-pop, .scan-pop, .import-pop, .dav-pop, .voice-bar {
+  .fx-pop, .out-pop, .space-pop, .scan-pop, .import-pop, .dav-pop, .ktv-pop, .voice-bar {
     left: 10px; right: 10px; width: auto; transform: none;
     max-height: 62vh; overflow-y: auto;
   }
   .fx-pop, .space-pop { bottom: calc(var(--player-h) + 90px); }
-  .out-pop, .scan-pop, .import-pop, .dav-pop, .voice-bar { bottom: calc(var(--player-h) + 90px); }
+  .out-pop, .scan-pop, .import-pop, .dav-pop, .ktv-pop, .voice-bar { bottom: calc(var(--player-h) + 90px); }
 
   /* 设置抽屉占满屏幕 */
   .settings { width: 100%; border-left: 0; }
@@ -1226,7 +1258,7 @@ body.bg-custom::after {
   .lyrics-body { padding: 14px 18px 40vh; }
 
   /* 弹层在横屏下别太宽太高 */
-  .fx-pop, .out-pop, .space-pop, .scan-pop, .import-pop, .dav-pop, .voice-bar {
+  .fx-pop, .out-pop, .space-pop, .scan-pop, .import-pop, .dav-pop, .ktv-pop, .voice-bar {
     max-height: 76vh;
     bottom: calc(var(--player-h) + 8px);
   }
@@ -1439,4 +1471,17 @@ input, textarea, .settings input, .settings textarea, #diagText {
   border-color: #4a2a2e;
   background: #1e1416;
   flex: none;
+}
+
+/* ---------- 点歌台：手机端顶部面板，键盘弹出也不挡输入框和结果 ---------- */
+@media (max-width: 820px) {
+  .ktv-pop:not([hidden]) {
+    top: calc(env(safe-area-inset-top, 0px) + 10px);
+    bottom: auto;
+    left: 10px; right: 10px; width: auto; transform: none;
+    max-height: 58vh;
+    z-index: 60;
+  }
+  .ktv-pop #ktvQ { font-size: 16px; padding: 11px 12px; }   /* ≥16px 防止 iOS 聚焦缩放 */
+  .ktv-pop .ktv-list { flex: 1 1 auto; }
 }
