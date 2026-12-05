@@ -2087,7 +2087,7 @@ function renderFxUI(skipPresets) {
 
 /* ---------- 歌词 / 音效 事件 ---------- */
 function closePanels() {
-  ['fxPop', 'spacePop', 'outPop', 'scanPop', 'importPop', 'davPop', 'ktvPop'].forEach(id => {
+  ['fxPop', 'spacePop', 'outPop', 'scanPop', 'importPop', 'davPop', 'ktvPop', 'queuePop'].forEach(id => {
     const p = document.getElementById(id);
     if (p) p.hidden = true;
   });
@@ -6839,21 +6839,25 @@ function ktvRowEl(t) {
   const add = document.createElement('button');
   add.className = 'text-btn ktv-add';
   add.textContent = '追加';
-  const doAdd = (ev) => {
-    if (ev) ev.stopPropagation();
-    if (!queueAddOne(t)) { phToast('已经在队列里了', 1, 1200); return; }
-    phToast('已追加到下一首：' + (t.title || ''), 1, 1400);
-    if (state.index < 0) queueNextTrack();       // 还没在放歌：直接开始
-  };
-  add.addEventListener('click', doAdd);
-  row.addEventListener('click', doAdd);
+  add.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    if (!queueAddOne(t)) { phToast('已经在已点队列里了', 1, 1200); return; }
+    phToast('已追加：' + (t.title || ''), 1, 1400);
+    if (state.index < 0) queueNextTrack();
+  });
+  row.addEventListener('click', () => {
+    playTrackNow(t);            // 点歌：立即加入当前歌单并播放
+    ktvOpen(false);
+  });
   row.append(tt, aa, add);
   return row;
 }
 
 function renderKtvFoot() {
   const box = document.getElementById('ktvQueueCnt');
-  if (box) box.textContent = '队列 ' + state.queueTracks.length + ' 首';
+  if (box) box.textContent = '已点 ' + state.queueTracks.length + ' 首';
+  const qp = document.getElementById('queuePop');
+  if (qp && !qp.hidden) renderQueuePanel();
 }
 
 function ktvRender() {
@@ -6897,7 +6901,7 @@ function ktvRender() {
   if (stat) {
     if (res.list.length) {
       stat.textContent = '找到 ' + res.list.length + ' 首' +
-        (res.list.length > 1 ? '，继续输入字母可缩小范围' : '，点一下加入下一首');
+        (res.list.length > 1 ? '，继续输入字母可缩小范围；点歌名立即播放' : '，点一下立即播放');
     } else if (res.artist) {
       stat.textContent = '歌手「' + res.artist + '」共 ' + res.artistAll.length + ' 首';
     } else {
@@ -6974,5 +6978,122 @@ function ktvOpen(show) {
     state.queueTracks.length = 0;
     renderKtvFoot();
     phToast(n ? '已清空队列（' + n + ' 首）' : '队列本来就是空的', 1, 1200);
+  });
+})();
+
+/* ============================================================
+   当前歌单：现在在放什么 + 已点队列
+   ============================================================ */
+function playTrackNow(t) {
+  if (!t) return;
+  const qi = state.queueTracks.findIndex(x => x.path === t.path);
+  if (qi >= 0) state.queueTracks.splice(qi, 1);      // 直接从已点里拿出来播
+  let i = state.tracks.findIndex(x => x && x.path === t.path);
+  if (i < 0) {
+    const at = state.index >= 0 ? state.index + 1 : 0;
+    state.tracks.splice(at, 0, t);
+    el.spacer.style.height = (state.tracks.length * ROW_H) + 'px';
+    el.empty.hidden = state.tracks.length > 0;
+    renderWindow(true);
+    i = at;
+  }
+  playIndex(i);
+  renderKtvFoot();
+}
+
+function renderQueuePanel() {
+  const list = document.getElementById('queueList');
+  if (!list) return;
+  list.replaceChildren();
+
+  const cur = state.tracks[state.index];
+  const src = viewLabel() || '全部歌曲';
+  const stat = document.getElementById('queueStat');
+  if (stat) stat.textContent = '来源：' + src + ' · ' + state.tracks.length + ' 首';
+
+  if (!cur) {
+    const empty = document.createElement('div');
+    empty.className = 'ktv-row head';
+    empty.textContent = '还没在放歌';
+    list.appendChild(empty);
+  } else {
+    const now = document.createElement('div');
+    now.className = 'ktv-row head';
+    const t1 = document.createElement('span');
+    t1.className = 'ktv-t';
+    t1.textContent = '正在播放：' + (cur.title || '');
+    now.appendChild(t1);
+    list.appendChild(now);
+  }
+
+  if (!state.queueTracks.length) {
+    const tip = document.createElement('div');
+    tip.className = 'ktv-row head';
+    tip.textContent = '已点队列是空的 —— 点「点歌」找歌，点歌名立即播放，点「追加」排到后面';
+    list.appendChild(tip);
+  } else {
+    state.queueTracks.forEach((t, k) => {
+      const row = document.createElement('div');
+      row.className = 'ktv-row';
+      const idx = document.createElement('span');
+      idx.className = 'ktv-a';
+      idx.textContent = (k + 1) + '.';
+      const tt = document.createElement('span');
+      tt.className = 'ktv-t';
+      tt.textContent = t.title || '(未知)';
+      const aa = document.createElement('span');
+      aa.className = 'ktv-a';
+      aa.textContent = t.artist || '';
+      const rm = document.createElement('button');
+      rm.className = 'text-btn ktv-add';
+      rm.textContent = '移除';
+      rm.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        state.queueTracks.splice(k, 1);
+        renderKtvFoot();
+      });
+      row.addEventListener('click', () => { playTrackNow(t); });
+      row.append(idx, tt, aa, rm);
+      list.appendChild(row);
+    });
+  }
+
+  const cnt = document.getElementById('queueCnt');
+  if (cnt) cnt.textContent = '已点 ' + state.queueTracks.length + ' 首';
+}
+
+function queueOpen(show) {
+  const pop = document.getElementById('queuePop');
+  if (!pop) return;
+  if (!show) { pop.hidden = true; return; }
+  closePanels();
+  pop.hidden = false;
+  renderQueuePanel();
+}
+
+(() => {
+  const btn = document.getElementById('btnQueue');
+  if (btn) btn.addEventListener('click', () => {
+    const pop = document.getElementById('queuePop');
+    queueOpen(!pop || pop.hidden);
+  });
+  const close = document.getElementById('queueClose');
+  if (close) close.addEventListener('click', () => queueOpen(false));
+  const clear = document.getElementById('queueClear');
+  if (clear) clear.addEventListener('click', () => {
+    const n = state.queueTracks.length;
+    state.queueTracks.length = 0;
+    renderKtvFoot();
+    phToast(n ? '已清空已点（' + n + ' 首）' : '已点队列本来就是空的', 1, 1200);
+  });
+
+  /* 点弹窗外面任意位置就收起 */
+  document.addEventListener('click', (ev) => {
+    const t = ev.target;
+    if (!t || !t.closest) return;
+    const kp = document.getElementById('ktvPop');
+    if (kp && !kp.hidden && !t.closest('#ktvPop') && !t.closest('#btnKtv')) ktvOpen(false);
+    const qp = document.getElementById('queuePop');
+    if (qp && !qp.hidden && !t.closest('#queuePop') && !t.closest('#btnQueue')) queueOpen(false);
   });
 })();

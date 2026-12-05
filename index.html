@@ -7,9 +7,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>黑白音乐</title>
-<link rel="manifest" href="manifest.webmanifest?v=20261205091012">
+<link rel="manifest" href="manifest.webmanifest?v=20261205113400">
 <link rel="apple-touch-icon" href="assets/icon-180.png">
-<link rel="stylesheet" href="assets/style.css?v=20261205091012">
+<link rel="stylesheet" href="assets/style.css?v=20261205113400">
 </head>
 <body>
 <header class="topbar">
@@ -110,12 +110,9 @@
   </div>
 
   <div class="side">
-    <button id="btnLike" class="icon like" title="喜欢这首歌 / 取消" aria-label="喜欢">
-      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 21s-7.5-4.6-9.4-9A5.4 5.4 0 0 1 12 6.5 5.4 5.4 0 0 1 21.4 12c-1.9 4.4-9.4 9-9.4 9z"/></svg>
-    </button>
     <button id="btnAll" class="text-btn" title="回到全部歌曲" hidden>全部</button>
+    <button id="btnQueue" class="text-btn" title="当前播放歌单">当前歌单</button>
     <button id="btnLyrics" class="text-btn" title="歌词（也可以左右滑动切换）">歌词</button>
-    <button id="btnSettings" class="text-btn" title="设置">设置</button>
     <button id="btnMode" class="mode" title="播放模式">顺序播放</button>
     <button id="btnKtv" class="text-btn" title="点歌台：拼音首字母找歌，追加到下一首">点歌</button>
     <button id="btnVoiceBar" class="text-btn voice-btn" title="语音点歌">语音</button>
@@ -275,9 +272,9 @@
     </p>
 
     <div class="dav-form">
-      <input id="ddBase" placeholder="Alist 地址，如 http://192.168.1.5:5244" inputmode="url">
-      <input id="ddUser" placeholder="Alist 用户名，默认 admin">
-      <input id="ddPass" type="password" placeholder="Alist 密码">
+      <input id="ddBase" placeholder="Alist 地址，如 http://192.168.1.5:5244" inputmode="url" autocomplete="off" spellcheck="false">
+      <input id="ddUser" placeholder="Alist 用户名，默认 admin" autocomplete="off" spellcheck="false" name="hb-alist-user">
+      <input id="ddPass" type="password" placeholder="Alist 密码" autocomplete="new-password" name="hb-alist-key">
       <button id="ddConnect" class="import-go">连接</button>
     </div>
 
@@ -516,6 +513,19 @@
 <audio id="audio" preload="metadata" crossorigin="anonymous"></audio>
 <input id="filePicker" type="file" accept="audio/*,.mp3,.wav,.flac,.m4a,.ape,.ogg" multiple hidden>
   <input id="folderPicker" type="file" webkitdirectory directory multiple hidden>
+<div class="ktv-pop" id="queuePop" hidden>
+  <div class="settings-head">
+    <span>当前歌单</span>
+    <button class="lyrics-close" id="queueClose" title="关闭">✕</button>
+  </div>
+  <div class="ktv-stat" id="queueStat">—</div>
+  <div class="ktv-list" id="queueList"></div>
+  <div class="ktv-foot">
+    <span id="queueCnt">已点 0 首</span>
+    <button class="text-btn" id="queueClear">清空已点</button>
+  </div>
+</div>
+
 <div class="ktv-pop" id="ktvPop" hidden>
   <div class="settings-head">
     <span>点歌台</span>
@@ -530,8 +540,8 @@
   </div>
 </div>
 
-<script src="assets/fx-core.js?v=20261205091012"></script>
-<script src="assets/vendor/hb-pinyin.js?v=20261205091012"></script>
-<script src="assets/app.js?v=20261205091012"></script>
+<script src="assets/fx-core.js?v=20261205113400"></script>
+<script src="assets/vendor/hb-pinyin.js?v=20261205113400"></script>
+<script src="assets/app.js?v=20261205113400"></script>
 </body>
 </html>
