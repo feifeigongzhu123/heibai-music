@@ -1497,6 +1497,25 @@ input, textarea, .settings input, .settings textarea, #diagText {
   .ktv-pop .ktv-list { flex: 1 1 auto; }
 }
 
+/* ---------- 新版本提示 ---------- */
+.update-chip {
+  position: fixed;
+  left: 50%;
+  top: calc(env(safe-area-inset-top, 0px) + 10px);
+  transform: translateX(-50%);
+  z-index: 80;
+  padding: 9px 16px;
+  border-radius: 999px;
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: #0a0a0b;
+  font-size: 13px;
+  font-weight: 600;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .55);
+  cursor: pointer;
+}
+.update-chip:active { transform: translateX(-50%) scale(.96); }
+
 </style>
 </head>
 <body>
@@ -2001,6 +2020,8 @@ input, textarea, .settings input, .settings textarea, #diagText {
 <audio id="audio" preload="metadata" crossorigin="anonymous"></audio>
 <input id="filePicker" type="file" accept="audio/*,.mp3,.wav,.flac,.m4a,.ape,.ogg" multiple hidden>
   <input id="folderPicker" type="file" webkitdirectory directory multiple hidden>
+<button id="btnUpdate" class="update-chip" hidden>有新版本，点这里更新</button>
+
 <div class="ktv-pop" id="queuePop" hidden>
   <div class="settings-head">
     <span>当前歌单</span>
@@ -2884,7 +2905,7 @@ function diagText() {
   const head = [
     '黑白音乐诊断 ' + new Date().toLocaleString(),
     '页面: ' + location.href.slice(0, 90),
-    '构建: ' + build + ' | UA: ' + navigator.userAgent.slice(0, 80),
+    '构建: ' + build + ' | 版本: ' + (RUN_VER || '(单文件)') + ' | UA: ' + navigator.userAgent.slice(0, 80),
     '网盘: ' + (dd.base || '(未连接)') + (dd.token ? ' (已登录)' : ''),
     '曲目: ' + state.tracks.length + ' | 手机存储: ' + phLib.list.length + ' | 缓存: ' + ddCache.stats.count,
     '网络: ' + (navigator.onLine ? '在线' : '离线'),
@@ -2898,6 +2919,48 @@ function diagText() {
     : ['[请求] 全部正常'];
   return head.concat(errs, [''], fes).join('\n');
 }
+
+/* ---------- 版本自检与更新 ----------
+   安卓上常见“刷新了还是旧版”：Service Worker 缓存外壳 + Pages CDN 缓存 + 主屏 PWA
+   长时间不重新导航，三层叠在一起。这里每次启动主动探一次线上版本号，发现更新就亮一个
+   按钮；点它只清掉播放器的外壳缓存（**保留 hb-vosk 语音模型缓存**，不然又要下 42MB）。 */
+const RUN_VER = (() => {
+  const src = [...document.scripts].map(x => x.src).find(u => /assets\/app\.js\?v=\d{14}/.test(u));
+  const m = src && src.match(/v=(\d{14})/);
+  return m ? m[1] : '';
+})();
+
+async function checkUpdate() {
+  if (!RUN_VER || !navigator.onLine) return;
+  try {
+    const html = await fetch('./index.html?probe=' + Date.now(), { cache: 'no-store' }).then(r => r.text());
+    const m = html.match(/assets\/app\.js\?v=(\d{14})/);
+    if (!m || Number(m[1]) <= Number(RUN_VER)) return;
+    const b = document.getElementById('btnUpdate');
+    if (b) b.hidden = false;
+  } catch (e) {}
+}
+
+async function applyUpdate() {
+  const b = document.getElementById('btnUpdate');
+  if (b) { b.textContent = '正在更新…'; b.disabled = true; }
+  try {
+    const keys = await caches.keys();
+    await Promise.all(keys.filter(k => k.startsWith('heibai-')).map(k => caches.delete(k)));
+  } catch (e) {}
+  const u = new URL(location.href);
+  u.searchParams.set('upd', String(Date.now()));
+  location.replace(u.toString());
+}
+
+(() => {
+  const b = document.getElementById('btnUpdate');
+  if (b) b.addEventListener('click', applyUpdate);
+  setTimeout(checkUpdate, 4000);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') checkUpdate();
+  });
+})();
 
 /* 刷新到最新版：只加一个时间戳重载。
    之前那版会先注销 Service Worker 再清缓存，安卓 Chrome 上容易判成“页面异常退出”，

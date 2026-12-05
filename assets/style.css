@@ -1485,3 +1485,22 @@ input, textarea, .settings input, .settings textarea, #diagText {
   .ktv-pop #ktvQ { font-size: 16px; padding: 11px 12px; }   /* ≥16px 防止 iOS 聚焦缩放 */
   .ktv-pop .ktv-list { flex: 1 1 auto; }
 }
+
+/* ---------- 新版本提示 ---------- */
+.update-chip {
+  position: fixed;
+  left: 50%;
+  top: calc(env(safe-area-inset-top, 0px) + 10px);
+  transform: translateX(-50%);
+  z-index: 80;
+  padding: 9px 16px;
+  border-radius: 999px;
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: #0a0a0b;
+  font-size: 13px;
+  font-weight: 600;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .55);
+  cursor: pointer;
+}
+.update-chip:active { transform: translateX(-50%) scale(.96); }
