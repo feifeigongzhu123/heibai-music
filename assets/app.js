@@ -1649,6 +1649,122 @@ function decodeLrcBytes(buf) {
   }
 }
 
+/* ============================================================
+   在线歌词：网易云（vkeys 公开接口，国内可直连）→ LRCLIB 兜底
+   · 只在用户点「联网获取歌词」时请求，不自动刷流量
+   · 拿到就存进本机 IndexedDB（键 lx:<path>），下次离线也有
+   ============================================================ */
+function lrcKeyOf(track) { return 'lx:' + (track.path || track.davPath || track.title || ''); }
+
+async function lrcFetchJson(url, ms = 9000) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), ms);
+  try {
+    const r = await fetch(url, { cache: 'no-store', signal: ctl.signal });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return await r.json();
+  } finally { clearTimeout(timer); }
+}
+
+/* 歌名/歌手相似度（同音也能认：voiceNorm + 拼音） */
+function lrcPairScore(song, singer, track) {
+  const nt = voiceNorm(track.title);
+  const na = voiceNorm(track.artist);
+  const ns = voiceNorm(song);
+  const ng = voiceNorm(singer);
+  let sc = 0;
+  if (ns === nt) sc += 60;
+  else if (ns && nt && (ns.includes(nt) || nt.includes(ns))) sc += 32;
+  else if (pySyls(ns) && pySyls(nt) && sylSame(pySyls(ns), pySyls(nt))) sc += 40;
+  if (na && ng === na) sc += 40;
+  else if (na && (ng.includes(na) || na.includes(ng))) sc += 20;
+  // 伴奏 / Live 版本降权（除非原曲本身就是 Live）
+  const bad = /伴奏|纯音乐|off ?vocal|instrumental/i.test(song);
+  const wantBad = /伴奏|纯音乐|instrumental/i.test(track.title || '');
+  if (bad && !wantBad) sc -= 30;
+  const live = /live|现场/i.test(song);
+  const wantLive = /live|现场/i.test(track.title || '');
+  if (live && !wantLive) sc -= 12;
+  return sc;
+}
+
+async function onlineLrcFromVkeys(track) {
+  const q = [track.title, track.artist].filter(Boolean).join(' ').trim();
+  if (!q) return '';
+  const j = await lrcFetchJson('https://api.vkeys.cn/v2/music/netease?word=' + encodeURIComponent(q));
+  const list = (j && j.data) || [];
+  let best = null, bestSc = 0;
+  list.forEach(x => {
+    const sc = lrcPairScore(x.song || '', x.singer || '', track);
+    if (sc > bestSc) { bestSc = sc; best = x; }
+  });
+  if (!best || bestSc < 55) return '';
+  const d = await lrcFetchJson('https://api.vkeys.cn/v2/music/netease/lyric?id=' + encodeURIComponent(best.id));
+  const lrc = d && d.data && d.data.lrc;
+  return lrc && /\[\d{1,2}:\d{1,2}/.test(lrc) ? lrc : '';
+}
+
+async function onlineLrcFromLrclib(track) {
+  const title = String(track.title || '').trim();
+  if (!title) return '';
+  const artist = String(track.artist || '').trim();
+  const bare = title.replace(/[（(].*?[)）]/g, '').trim() || title;
+  const urls = [
+    'https://lrclib.net/api/search?track_name=' + encodeURIComponent(bare) + (artist ? '&artist_name=' + encodeURIComponent(artist) : ''),
+    'https://lrclib.net/api/search?q=' + encodeURIComponent([title, artist].filter(Boolean).join(' ')),
+  ];
+  const dur = (isFinite(el.audio.duration) && el.audio.duration > 30) ? el.audio.duration : 0;
+  let best = null, bestSc = 0;
+  for (const u of urls) {
+    let arr;
+    try { arr = await lrcFetchJson(u); } catch (e) { continue; }
+    if (!Array.isArray(arr)) continue;
+    arr.forEach(x => {
+      let sc = lrcPairScore(x.trackName || x.name || '', x.artistName || '', track);
+      if (dur && x.duration) {
+        const d = Math.abs(x.duration - dur);
+        if (d <= 3) sc += 20; else if (d <= 8) sc += 8; else if (d > 45) sc -= 12;
+      }
+      if (x.syncedLyrics) sc += 8;
+      if (sc > bestSc) { bestSc = sc; best = x; }
+    });
+    if (best && bestSc >= 85) break;
+  }
+  if (!best || bestSc < 50) return '';
+  return (best.syncedLyrics || '').trim();
+}
+
+/* 去掉歌词文件头部的制作名单（作词/作曲/编曲…）和纯时间戳空行 */
+function cleanLrc(text) {
+  const drop = /^(作词|作曲|编曲|制作人|监制|出品|发行|录音|混音|母带|吉他|贝斯|鼓手|和声|弦乐|词|曲|演唱|原唱|OP|SP)\s*[:：]/i;
+  const out = [];
+  String(text || '').split('\n').forEach(line => {
+    const m = line.match(/^\[[^\]]*\]\s*(.*)$/);
+    const body = (m ? m[1] : line).trim();
+    if (m && !body) return;                 // 纯时间戳空行
+    if (body && drop.test(body)) return;    // 制作名单
+    out.push(line);
+  });
+  return out.join('\n');
+}
+
+/* 拿歌词：先本机缓存 → 网易云 → LRCLIB */
+async function onlineLyricsFor(track) {
+  const key = lrcKeyOf(track);
+  const cached = await phGet('lyrics', key).catch(() => null);
+  if (cached && cached.lrc) return cached.lrc;
+  for (const fn of [onlineLrcFromVkeys, onlineLrcFromLrclib]) {
+    let lrc = '';
+    try { lrc = await fn(track); } catch (e) {}
+    if (lrc) {
+      lrc = cleanLrc(lrc);
+      try { await phPut('lyrics', key, { lrc: lrc, at: Date.now() }); } catch (e) {}
+      return lrc;
+    }
+  }
+  return '';
+}
+
 async function ddSidecarLrc(davPath) {
   const lrcPath = davPath.replace(/\.[^./]+$/, '.lrc');
   const basic = ddBasicAuth();
@@ -1704,10 +1820,14 @@ async function loadLyricsFor(track) {
     if (cached) {
       lyricState.loaded = true;
       renderLyrics(parseLrc(cached));
-    } else {
-      lyricState.loaded = true;
-      showLyricsHint('这首歌没有歌词文件（同目录放一个同名 .lrc 就会自动读）');
+      return;
     }
+    // 之前联网拿过就直接用
+    const online = await phGet('lyrics', lrcKeyOf(track)).catch(() => null);
+    if (lyricState.path !== path) return;
+    lyricState.loaded = true;
+    if (online && online.lrc) { renderLyrics(parseLrc(online.lrc)); return; }
+    showLyricsHint('这首歌没有歌词文件，可以联网找一份：', true);
     return;
   }
 
@@ -1722,8 +1842,11 @@ async function loadLyricsFor(track) {
       renderLyrics(parseLrc(text));
       return;
     }
+    const online = await phGet('lyrics', lrcKeyOf(track)).catch(() => null);
+    if (lyricState.path !== path) return;
     lyricState.loaded = true;
-    showLyricsHint('这首歌没有歌词文件（导入时把同名 .lrc 一起选进来即可）');
+    if (online && online.lrc) { renderLyrics(parseLrc(online.lrc)); return; }
+    showLyricsHint('这首歌没有歌词文件，可以联网找一份：', true);
     return;
   }
 
@@ -1764,22 +1887,18 @@ async function loadLyricsFor(track) {
 
 async function fetchLyrics() {
   const idx = state.index;
-  if (idx < 0) return;
+  if (idx < 0) { showLyricsHint('先播一首歌'); return; }
   const track = state.tracks[idx];
   showLyricsHint('正在联网获取歌词…');
-  try {
-    const res = await fetch('/api/lyrics/fetch?p=' + encodeURIComponent(track.path), { cache: 'no-store' });
-    const data = await res.json();
-    if (lyricState.path !== track.path) return;
-    if (data.ok) {
-      lyricState.loaded = true;
-      renderLyrics(parseLrc(data.lrc));
-    } else {
-      lyricState.loaded = true;
-      showLyricsHint(data.error || '没找到歌词');
-    }
-  } catch (e) {
-    showLyricsHint('获取失败，检查网络');
+  let lrc = '';
+  try { lrc = await onlineLyricsFor(track); } catch (e) {}
+  if (lyricState.path !== track.path) return;   // 期间切歌了
+  lyricState.loaded = true;
+  if (lrc) {
+    renderLyrics(parseLrc(lrc));
+    phToast('已获取歌词并保存到本机', 1, 1600);
+  } else {
+    showLyricsHint('没找到这首歌的歌词（也可以在歌曲同目录放一个同名 .lrc）：', true);
   }
 }
 
