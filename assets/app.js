@@ -6932,12 +6932,12 @@ function ktvRender() {
     });
     head.append(t, b);
     list.appendChild(head);
-    res.artistAll.slice(0, 60).forEach(r => list.appendChild(ktvRowEl(r.t)));
+    res.artistAll.slice(0, 120).forEach(r => list.appendChild(ktvRowEl(r.t)));
   }
 
   const rest = res.list
     .filter(x => !res.artist || (x.r.t.artist || '') !== res.artist)
-    .slice(0, 60);
+    .slice(0, 120);
   rest.forEach(x => list.appendChild(ktvRowEl(x.r.t)));
 
   if (stat) {
@@ -7102,6 +7102,7 @@ function renderQueuePanel() {
 
   const cnt = document.getElementById('queueCnt');
   if (cnt) cnt.textContent = '已点 ' + state.queueTracks.length + ' 首';
+  list.scrollTop = 0;
 }
 
 function queueOpen(show) {
