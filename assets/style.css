@@ -1558,3 +1558,11 @@ input, textarea, .settings input, .settings textarea, #diagText {
   #plNewPop:not([hidden]) { max-height: 84vh; }
   #plNewPop .pl-pick .ktv-list { max-height: none; }
 }
+
+/* 选完文件夹后的“重新选”链接 */
+.pl-resel { align-self: flex-start; font-size: 12px; padding: 4px 8px; margin: -2px 0 6px; color: var(--dim); }
+.pl-resel:hover { color: var(--text); }
+
+/* 新建歌单底部只有一个“创建歌单”，占满整行 */
+.pl-new .pl-actions { display: flex; }
+.pl-new .pl-actions .text-btn { flex: 1 1 auto; padding: 12px; font-size: 14px; }

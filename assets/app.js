@@ -2726,6 +2726,18 @@ async function restoreRemoteLib() {
 }
 
 /* 启动时静默重连（用上次保存的地址/账号），失效就等用户手动连 */
+/* 列目录前确保还在登录态：token 只在内存里，刷新页面后可能没续上。
+   这里静默用保存的账号密码重新登录一次，用户不需要进「连接网盘」页面。 */
+async function ddEnsure() {
+  if (dd.token) return true;
+  if (!dd.base) dd.base = restore('ddBase', '');
+  if (!dd.base) return false;
+  try {
+    await ddAutoConnect();
+  } catch (e) {}
+  return !!dd.token;
+}
+
 async function ddAutoConnect() {
   const base = restore('ddBase', '');
   const user = restore('ddUser', 'admin');
@@ -7292,14 +7304,17 @@ function plNewOpen(show) {
   if (stat) stat.textContent = dd.base ? '可以直接导入网盘一个文件夹里的全部歌曲' : '还没连接网盘；可以先建空歌单，或去设置 → 网盘连接';
   if (pick) pick.hidden = true;
   if (dl) dl.checked = false;
+  const resel = document.getElementById('plNewResel');
+  if (resel) resel.hidden = true;
   const ver = document.getElementById('plNewVer');
   if (ver) ver.textContent = RUN_VER ? ('版本 ' + RUN_VER) : '';
   /* 不再自动聚焦歌单名：手机上键盘会立刻弹起，把面板挤变形，点哪都容易点错 */
+  plPickBrowse('/').catch(() => {});      // 直接列出根目录，不用再点一次“导入”
 }
 
 async function plPickBrowse(dir) {
   const stat = document.getElementById('plNewStat');
-  if (!dd.base) { if (stat) stat.textContent = '还没连接网盘：设置 → 网盘 → 连接'; return; }
+  if (!(await ddEnsure())) { if (stat) stat.textContent = '网盘没连上：设置 → 网盘 里连一次（只需一次）'; return; }
   plNew.dir = dir || '/';
   plNew.sel = '';
   plNew.navAt = Date.now();          // 刚进入目录，短时间内不响应「选择」，防止连点误触
@@ -7360,7 +7375,7 @@ async function plPickBrowse(dir) {
       const st = document.getElementById('plNewStat');
       if (st) {
         st.textContent = plNew.sel
-          ? '已选中「' + plNew.sel + '」—— 按「↓ 下一级」进入，或按下面的「选择当前文件夹」直接用这一层'
+          ? '已选中「' + plNew.sel + '」—— 按「↓ 下一级」进入，或按下面的「✓ 选择」直接用这一层'
           : ((plNew.dir || '/') + '：本层 ' + files.length + ' 首音频' + (dirs.length ? ' · ' + dirs.length + ' 个子文件夹' : ''));
       }
     });
@@ -7368,7 +7383,7 @@ async function plPickBrowse(dir) {
   });
   if (stat) {
     stat.textContent = (plNew.dir || '/') + '：本层 ' + files.length + ' 首音频'
-      + (dirs.length ? ' · ' + dirs.length + ' 个子文件夹（点文件夹进入）' : '');
+      + (dirs.length ? ' · ' + dirs.length + ' 个文件夹（点一下选中，再按「↓ 下一级」进入）' : '');
   }
   plNew.pending = null;
   plNew.pendingDir = '';
@@ -7379,20 +7394,7 @@ async function plPickBrowse(dir) {
 async function plPickUse() {
   const stat = document.getElementById('plNewStat');
   const useBtn = document.getElementById('plPickUse');
-  if (!dd.base) { if (stat) stat.textContent = '还没连接网盘'; return; }
-  if (Date.now() - (plNew.navAt || 0) < 600) return;   // 刚点开目录时的连带点击不算
-
-  /* 防误触：第一次点只是“列出并询问”，再点一次才真的导入 */
-  if (plNew.pending && plNew.pendingDir === plNew.dir) {
-    const picked = plNew.pending;
-    plNew.pending = null;
-    plNew.pendingDir = '';
-    plNew.picked = picked;
-    if (stat) stat.textContent = '已选 ' + picked.length + ' 首（' + (plNew.dir || '/') + '）';
-    const box0 = document.getElementById('plNewPick');
-    if (box0) box0.hidden = true;
-    return;
-  }
+  if (!(await ddEnsure())) { if (stat) stat.textContent = '网盘没连上：设置 → 网盘 里连一次'; return; }
 
   if (stat) stat.textContent = '正在列出 ' + plNew.dir + ' 的全部歌曲…';
   const skipped = [];
@@ -7412,15 +7414,15 @@ async function plPickUse() {
       path: 'dd:' + it.path, davPath: it.path, remote: true,
     };
   });
-  plNew.pending = plNew.picked;
-  plNew.picked = [];
-  plNew.pendingDir = plNew.dir;
   if (stat) {
-    stat.textContent = '将导入 ' + plNew.pending.length + ' 首（' + (plNew.dir || '/') + '）'
+    stat.textContent = '已选 ' + plNew.picked.length + ' 首（' + (plNew.dir || '/') + '）'
       + (skipped.length ? '，跳过 ' + skipped.length + ' 个无权限目录' : '')
-      + ' —— 确认无误请再点一次下面的按钮';
+      + ' —— 下面点「创建歌单」';
   }
-  if (useBtn) useBtn.textContent = '✓ 确认导入 ' + plNew.pending.length + ' 首';
+  const box = document.getElementById('plNewPick');
+  if (box) box.hidden = true;
+  const resel = document.getElementById('plNewResel');
+  if (resel) resel.hidden = false;
 }
 
 function plNewOk() {
@@ -7461,18 +7463,16 @@ function plNewOk() {
     }
   }
 
-  setView('pl', pl.id);
+  if (picked.length) setView('pl', pl.id);     // 没歌就别把界面切到一个空列表
 }
 
 (() => {
   const close = document.getElementById('plNewClose');
   if (close) close.addEventListener('click', () => plNewOpen(false));
-  /* 注意：这里是按钮 plNewPickBtn；容器本身叫 plNewPick。
-     两个同名的话事件会绑到整个列表容器上，点文件夹行会被拦截（曾经踩过）。 */
-  const pickBtn = document.getElementById('plNewPickBtn');
-  if (pickBtn) pickBtn.addEventListener('click', () => {
-    const box = document.getElementById('plNewPick');
-    if (box && !box.hidden) { box.hidden = true; return; }   // 再点一次收起
+  const resel = document.getElementById('plNewResel');
+  if (resel) resel.addEventListener('click', () => {
+    resel.hidden = true;
+    plNew.picked = [];
     plPickBrowse('/').catch(() => {});
   });
   const up = document.getElementById('plPickUp');
