@@ -8,15 +8,15 @@
 
    改代码后把 VERSION 加一，旧缓存会在 activate 时清掉。 */
 
-const VERSION = 'heibai-20261209225226';
+const VERSION = 'heibai-20261209230039';
 
 const SHELL = [
   './',
   'index.html',
-  'manifest.webmanifest?v=20261209225226',
-  'assets/style.css?v=20261209225226',
-  'assets/fx-core.js?v=20261209225226',
-  'assets/app.js?v=20261209225226',
+  'manifest.webmanifest?v=20261209230039',
+  'assets/style.css?v=20261209230039',
+  'assets/fx-core.js?v=20261209230039',
+  'assets/app.js?v=20261209230039',
   'assets/vendor/hb-pinyin.js',
   'assets/icon-192.png',
 ];

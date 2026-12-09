@@ -5977,7 +5977,7 @@ async function ddListAll(dirPath, out = [], depth = 0, skipped = []) {
       const p2 = (dirPath === '/' ? '' : dirPath) + '/' + it.name;
       if (it.is_dir) {
         await new Promise(r => setTimeout(r, 0));
-        await ddListAll(p2, out, depth + 1);
+        await ddListAll(p2, out, depth + 1, skipped);
       } else if (/\.(mp3|flac|wav|m4a|ape|ogg|aac)$/i.test(it.name)) {
         out.push({ path: p2, name: it.name, size: it.size || 0 });
       }
@@ -7286,7 +7286,7 @@ function queueOpen(show) {
 /* ============================================================
    新建歌单：可指定网盘文件夹的全部歌曲，可选全部下载到本地
    ============================================================ */
-const plNew = { dir: '/', picked: [], pending: null, pendingDir: '', navAt: 0, sel: '' };
+const plNew = { dir: '/', picked: [], pending: null, pendingDir: '', navAt: 0, sel: '', listing: false };
 
 function plNewOpen(show) {
   const pop = document.getElementById('plNewPop');
@@ -7394,18 +7394,43 @@ async function plPickBrowse(dir) {
 async function plPickUse() {
   const stat = document.getElementById('plNewStat');
   const useBtn = document.getElementById('plPickUse');
+  const okBtn = document.getElementById('plNewOk');
+  if (plNew.listing) return;
   if (!(await ddEnsure())) { if (stat) stat.textContent = '网盘没连上：设置 → 网盘 里连一次'; return; }
 
+  /* 列目录可能是几十秒：期间锁住「创建歌单」，否则会在还没扫完时写出 0 首歌单 */
+  plNew.listing = true;
+  plNew.picked = [];                 // 先清空，避免沿用上一次的旧选择
+  if (okBtn) { okBtn.disabled = true; okBtn.textContent = '正在列出…'; }
+  if (useBtn) { useBtn.disabled = true; useBtn.textContent = '正在列出…'; }
   if (stat) stat.textContent = '正在列出 ' + plNew.dir + ' 的全部歌曲…';
+
   const skipped = [];
+  const acc = [];
   let items = [];
+  let timer = null;
   try {
-    items = await ddListAll(plNew.dir, [], 0, skipped);
+    timer = setInterval(() => {
+      if (stat) stat.textContent = '正在列出 ' + plNew.dir + ' … 已找到 ' + acc.length + ' 首';
+    }, 400);
+    items = await ddListAll(plNew.dir, acc, 0, skipped);
   } catch (e) {
+    if (timer) clearInterval(timer);
+    plNew.listing = false;
+    if (okBtn) { okBtn.disabled = false; okBtn.textContent = '创建歌单'; }
+    if (useBtn) { useBtn.disabled = false; useBtn.textContent = '✓ 选择「' + (plNew.dir || '/') + '」及其子文件夹'; }
     if (stat) stat.textContent = '列出失败：' + ddErrText(e);
     return;
   }
-  if (!items.length) { if (stat) stat.textContent = '这个文件夹里没有音频'; return; }
+  if (timer) clearInterval(timer);
+  plNew.listing = false;
+  if (okBtn) { okBtn.disabled = false; okBtn.textContent = '创建歌单'; }
+  if (useBtn) { useBtn.disabled = false; useBtn.textContent = '✓ 选择「' + (plNew.dir || '/') + '」及其子文件夹'; }
+  if (!items.length) {
+    if (stat) stat.textContent = '这个文件夹里没有音频（换一个目录，或进入子文件夹再选）';
+    phToast('这个文件夹里没有音频', undefined, 2600);
+    return;
+  }
   plNew.picked = items.map(it => {
     const [a, t] = splitArtistTitle(it.name.replace(/\.[^.]+$/, ''));
     return {
@@ -7426,6 +7451,11 @@ async function plPickUse() {
 }
 
 function plNewOk() {
+  if (plNew.listing) { phToast('还在列出歌曲，稍等一下…', undefined, 1800); return; }
+  if (!plNew.picked.length) {
+    phToast('还没选到歌：先在列表里点文件夹 →「↓ 下一级」→「✓ 选择」', undefined, 3000);
+    return;
+  }
   const nameInput = document.getElementById('plNewName');
   const dlBox = document.getElementById('plNewDl');
   const wantDl = !!(dlBox && dlBox.checked);
