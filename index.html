@@ -7,9 +7,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>黑白音乐</title>
-<link rel="manifest" href="manifest.webmanifest?v=20261209221345">
+<link rel="manifest" href="manifest.webmanifest?v=20261209222053">
 <link rel="apple-touch-icon" href="assets/icon-180.png">
-<link rel="stylesheet" href="assets/style.css?v=20261209221345">
+<link rel="stylesheet" href="assets/style.css?v=20261209222053">
 </head>
 <body>
 <header class="topbar">
@@ -523,10 +523,13 @@
   <div class="pl-pick" id="plNewPick" hidden>
     <div class="dav-bar">
       <button class="text-btn" id="plPickUp">↑ 上一级</button>
+      <button class="text-btn" id="plPickHome">⤒ 根目录</button>
       <span id="plPickPath">/</span>
     </div>
     <div class="ktv-list" id="plPickList"></div>
-    <button class="text-btn on" id="plPickUse">用这个文件夹的全部歌曲</button>
+    <div class="pl-pick-foot">
+      <button class="text-btn on" id="plPickUse">✓ 选择当前文件夹（含子文件夹）</button>
+    </div>
   </div>
   <label class="pl-opt"><input type="checkbox" id="plNewDl"> 同时下载到本地（离线也能听）</label>
   <div class="pl-actions">
@@ -564,8 +567,8 @@
   </div>
 </div>
 
-<script src="assets/fx-core.js?v=20261209221345"></script>
-<script src="assets/vendor/hb-pinyin.js?v=20261209221345"></script>
-<script src="assets/app.js?v=20261209221345"></script>
+<script src="assets/fx-core.js?v=20261209222053"></script>
+<script src="assets/vendor/hb-pinyin.js?v=20261209222053"></script>
+<script src="assets/app.js?v=20261209222053"></script>
 </body>
 </html>

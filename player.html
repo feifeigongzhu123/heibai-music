@@ -1530,8 +1530,17 @@ input, textarea, .settings input, .settings textarea, #diagText {
 
 /* ---------- 新建歌单（整目录导入） ---------- */
 .pl-pick { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
-.pl-pick .dav-bar { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--dim); }
-.pl-pick .ktv-list { max-height: 32vh; }
+.pl-pick .dav-bar { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--dim); flex-wrap: wrap; }
+.pl-pick .dav-bar #plPickPath { flex: 1 1 100%; font-size: 11px; color: var(--dim2, var(--dim)); word-break: break-all; }
+.pl-pick .ktv-list { max-height: 38vh; gap: 6px; }
+/* 文件夹行做大：整行可点进入下一级，不容易点错 */
+.pl-pick .pl-dir { min-height: 46px; padding: 12px 14px; font-size: 14px; }
+.pl-pick .pl-dir .ktv-t { display: flex; align-items: center; gap: 8px; }
+.pl-pick .pl-dir .chev { margin-left: auto; color: var(--dim); font-size: 16px; }
+.pl-pick .pl-empty { padding: 14px 4px; color: var(--dim); font-size: 12px; }
+/* 选择按钮和列表分开，避免误触 */
+.pl-pick-foot { margin-top: 10px; padding-top: 10px; border-top: 1px solid #222228; }
+.pl-pick-foot .text-btn { width: 100%; padding: 12px; font-size: 14px; }
 .pl-opt { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--dim); margin: 8px 0; }
 .pl-opt input { width: 16px; height: 16px; }
 .pl-actions { display: flex; gap: 8px; justify-content: flex-end; }
@@ -2050,10 +2059,13 @@ input, textarea, .settings input, .settings textarea, #diagText {
   <div class="pl-pick" id="plNewPick" hidden>
     <div class="dav-bar">
       <button class="text-btn" id="plPickUp">↑ 上一级</button>
+      <button class="text-btn" id="plPickHome">⤒ 根目录</button>
       <span id="plPickPath">/</span>
     </div>
     <div class="ktv-list" id="plPickList"></div>
-    <button class="text-btn on" id="plPickUse">用这个文件夹的全部歌曲</button>
+    <div class="pl-pick-foot">
+      <button class="text-btn on" id="plPickUse">✓ 选择当前文件夹（含子文件夹）</button>
+    </div>
   </div>
   <label class="pl-opt"><input type="checkbox" id="plNewDl"> 同时下载到本地（离线也能听）</label>
   <div class="pl-actions">
@@ -9764,31 +9776,40 @@ async function plPickBrowse(dir) {
   const dirs = content.filter(x => x.is_dir);
   const files = content.filter(x => !x.is_dir && /\.(mp3|wav|flac|m4a|ape|ogg|aac)$/i.test(x.name));
 
+  /* 只列文件夹：点一下＝进入下一级，不会“误选”。
+     文件数量写在下面一行提示里；要选当前这一层，按底部的「选择当前文件夹」。 */
   list.replaceChildren();
-  if (!dirs.length && !files.length) {
-    tip.textContent = '这个文件夹是空的';
-    list.appendChild(tip);
+  if (!dirs.length) {
+    const empty = document.createElement('div');
+    empty.className = 'pl-empty';
+    empty.textContent = '这里没有子文件夹' + (files.length ? '（本层有 ' + files.length + ' 首音频，可以直接选这个文件夹）' : '');
+    list.appendChild(empty);
   }
   dirs.forEach(d => {
     const row = document.createElement('div');
-    row.className = 'ktv-row';
+    row.className = 'ktv-row pl-dir';
     const t = document.createElement('span');
     t.className = 'ktv-t';
-    t.textContent = '📁 ' + d.name;
+    const ic = document.createElement('span');
+    ic.textContent = '📁';
+    const nm = document.createElement('span');
+    nm.textContent = d.name;
+    nm.style.overflow = 'hidden';
+    nm.style.textOverflow = 'ellipsis';
+    nm.style.whiteSpace = 'nowrap';
+    const chev = document.createElement('span');
+    chev.className = 'chev';
+    chev.textContent = '›';
+    t.append(ic, nm, chev);
     row.appendChild(t);
+    row.title = '进入 ' + d.name;
     row.addEventListener('click', () => plPickBrowse((plNew.dir === '/' ? '' : plNew.dir) + '/' + d.name).catch(() => {}));
     list.appendChild(row);
   });
-  files.slice(0, 80).forEach(f => {
-    const row = document.createElement('div');
-    row.className = 'ktv-row head';
-    const t = document.createElement('span');
-    t.className = 'ktv-t';
-    t.textContent = f.name;
-    row.appendChild(t);
-    list.appendChild(row);
-  });
-  if (stat) stat.textContent = dirs.length + ' 个文件夹 · ' + files.length + ' 首音频（可进入子文件夹，或直接选这个）';
+  if (stat) {
+    stat.textContent = (plNew.dir || '/') + '：本层 ' + files.length + ' 首音频'
+      + (dirs.length ? ' · ' + dirs.length + ' 个子文件夹（点文件夹进入）' : '');
+  }
 }
 
 async function plPickUse() {
@@ -9875,6 +9896,8 @@ function plNewOk() {
     const parent = plNew.dir.replace(/\/[^/]+$/, '') || '/';
     plPickBrowse(parent).catch(() => {});
   });
+  const home = document.getElementById('plPickHome');
+  if (home) home.addEventListener('click', () => plPickBrowse('/').catch(() => {}));
   const use = document.getElementById('plPickUse');
   if (use) use.addEventListener('click', () => plPickUse().catch(() => {}));
   const ok = document.getElementById('plNewOk');

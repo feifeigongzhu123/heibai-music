@@ -7322,31 +7322,40 @@ async function plPickBrowse(dir) {
   const dirs = content.filter(x => x.is_dir);
   const files = content.filter(x => !x.is_dir && /\.(mp3|wav|flac|m4a|ape|ogg|aac)$/i.test(x.name));
 
+  /* 只列文件夹：点一下＝进入下一级，不会“误选”。
+     文件数量写在下面一行提示里；要选当前这一层，按底部的「选择当前文件夹」。 */
   list.replaceChildren();
-  if (!dirs.length && !files.length) {
-    tip.textContent = '这个文件夹是空的';
-    list.appendChild(tip);
+  if (!dirs.length) {
+    const empty = document.createElement('div');
+    empty.className = 'pl-empty';
+    empty.textContent = '这里没有子文件夹' + (files.length ? '（本层有 ' + files.length + ' 首音频，可以直接选这个文件夹）' : '');
+    list.appendChild(empty);
   }
   dirs.forEach(d => {
     const row = document.createElement('div');
-    row.className = 'ktv-row';
+    row.className = 'ktv-row pl-dir';
     const t = document.createElement('span');
     t.className = 'ktv-t';
-    t.textContent = '📁 ' + d.name;
+    const ic = document.createElement('span');
+    ic.textContent = '📁';
+    const nm = document.createElement('span');
+    nm.textContent = d.name;
+    nm.style.overflow = 'hidden';
+    nm.style.textOverflow = 'ellipsis';
+    nm.style.whiteSpace = 'nowrap';
+    const chev = document.createElement('span');
+    chev.className = 'chev';
+    chev.textContent = '›';
+    t.append(ic, nm, chev);
     row.appendChild(t);
+    row.title = '进入 ' + d.name;
     row.addEventListener('click', () => plPickBrowse((plNew.dir === '/' ? '' : plNew.dir) + '/' + d.name).catch(() => {}));
     list.appendChild(row);
   });
-  files.slice(0, 80).forEach(f => {
-    const row = document.createElement('div');
-    row.className = 'ktv-row head';
-    const t = document.createElement('span');
-    t.className = 'ktv-t';
-    t.textContent = f.name;
-    row.appendChild(t);
-    list.appendChild(row);
-  });
-  if (stat) stat.textContent = dirs.length + ' 个文件夹 · ' + files.length + ' 首音频（可进入子文件夹，或直接选这个）';
+  if (stat) {
+    stat.textContent = (plNew.dir || '/') + '：本层 ' + files.length + ' 首音频'
+      + (dirs.length ? ' · ' + dirs.length + ' 个子文件夹（点文件夹进入）' : '');
+  }
 }
 
 async function plPickUse() {
@@ -7433,6 +7442,8 @@ function plNewOk() {
     const parent = plNew.dir.replace(/\/[^/]+$/, '') || '/';
     plPickBrowse(parent).catch(() => {});
   });
+  const home = document.getElementById('plPickHome');
+  if (home) home.addEventListener('click', () => plPickBrowse('/').catch(() => {}));
   const use = document.getElementById('plPickUse');
   if (use) use.addEventListener('click', () => plPickUse().catch(() => {}));
   const ok = document.getElementById('plNewOk');
