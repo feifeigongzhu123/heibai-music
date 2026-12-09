@@ -273,15 +273,26 @@ async function ddCacheRun() {
   ddCache.running = true;
   while (ddCache.queue.length) {
     const t = ddCache.queue.shift();
+    let got = 0;
     try {
-      const got = await ddCacheDownload(t);
-      if (got) phToast(`已缓存到本地：${t.title || t.fileName || ''}`, 1, 1600);
+      got = await ddCacheDownload(t);
+      if (got && !ddCache.bulk) phToast(`已缓存到本地：${t.title || t.fileName || ''}`, 1, 1600);
     } catch (e) {
-      phToast('缓存失败：' + (e.message || e), undefined, 2200);
+      if (!ddCache.bulk) phToast('缓存失败：' + (e.message || e), undefined, 2200);
+    }
+    if (ddCache.bulk) {
+      ddCache.bulk.done++;
+      phToast('下载到本地 ' + ddCache.bulk.done + ' / ' + ddCache.bulk.total,
+        ddCache.bulk.done / Math.max(1, ddCache.bulk.total), 1400);
     }
     await new Promise(r => setTimeout(r, 120));    // 让出主线程，别影响播放
   }
   ddCache.running = false;
+  if (ddCache.bulk) {
+    const b = ddCache.bulk;
+    ddCache.bulk = null;
+    phToast('已下载到本地：' + b.done + ' 首', 1, 2600);
+  }
   renderCacheStat();
 }
 
@@ -2248,7 +2259,7 @@ function renderFxUI(skipPresets) {
 
 /* ---------- 歌词 / 音效 事件 ---------- */
 function closePanels() {
-  ['fxPop', 'spacePop', 'outPop', 'scanPop', 'importPop', 'davPop', 'ktvPop', 'queuePop'].forEach(id => {
+  ['fxPop', 'spacePop', 'outPop', 'scanPop', 'importPop', 'davPop', 'ktvPop', 'queuePop', 'plNewPop'].forEach(id => {
     const p = document.getElementById(id);
     if (p) p.hidden = true;
   });
@@ -5139,7 +5150,7 @@ if (setPop) {
     if (act === 'tune') { window.open('tune.html', '_blank'); return; }
     if (act === 'test') { window.open('test.html', '_blank'); return; }
     if (act === 'likes') { setView('likes'); return; }
-    if (act === 'newpl') { createPlaylist(); return; }
+    if (act === 'newpl') { settingsOpen(false); plNewOpen(true); return; }
     if (act === 'fetchly') { settingsOpen(false); fetchAllLyrics(); return; }
     const target = SET_ACTIONS[act] && document.getElementById(SET_ACTIONS[act]);
     if (target) {
@@ -7257,5 +7268,180 @@ function queueOpen(show) {
     if (kp && !kp.hidden && !t.closest('#ktvPop') && !t.closest('#btnKtv')) ktvOpen(false);
     const qp = document.getElementById('queuePop');
     if (qp && !qp.hidden && !t.closest('#queuePop') && !t.closest('#btnQueue')) queueOpen(false);
+  });
+})();
+
+/* ============================================================
+   新建歌单：可指定网盘文件夹的全部歌曲，可选全部下载到本地
+   ============================================================ */
+const plNew = { dir: '/', picked: [] };
+
+function plNewOpen(show) {
+  const pop = document.getElementById('plNewPop');
+  if (!pop) return;
+  if (!show) { pop.hidden = true; return; }
+  closePanels();
+  pop.hidden = false;
+  plNew.dir = '/';
+  plNew.picked = [];
+  const name = document.getElementById('plNewName');
+  const stat = document.getElementById('plNewStat');
+  const pick = document.getElementById('plNewPick');
+  const dl = document.getElementById('plNewDl');
+  if (name) name.value = '';
+  if (stat) stat.textContent = dd.base ? '可以直接导入网盘一个文件夹里的全部歌曲' : '还没连接网盘；可以先建空歌单，或去设置 → 网盘连接';
+  if (pick) pick.hidden = true;
+  if (dl) dl.checked = false;
+  setTimeout(() => { try { name && name.focus(); } catch (e) {} }, 60);
+}
+
+async function plPickBrowse(dir) {
+  const stat = document.getElementById('plNewStat');
+  if (!dd.base) { if (stat) stat.textContent = '还没连接网盘：设置 → 网盘 → 连接'; return; }
+  plNew.dir = dir || '/';
+  const pathBox = document.getElementById('plPickPath');
+  const list = document.getElementById('plPickList');
+  const box = document.getElementById('plNewPick');
+  if (box) box.hidden = false;
+  if (pathBox) pathBox.textContent = plNew.dir;
+  if (!list) return;
+  list.replaceChildren();
+  const tip = document.createElement('div');
+  tip.className = 'ktv-row head';
+  tip.textContent = '正在读取 ' + plNew.dir + ' …';
+  list.appendChild(tip);
+
+  let res;
+  try {
+    res = await ddApi('/api/fs/list', { path: plNew.dir, password: '', page: 1, per_page: 500, refresh: false }, true);
+  } catch (e) {
+    tip.textContent = '读取失败：' + ddErrText(e);
+    return;
+  }
+  const content = (res.data || {}).content || [];
+  const dirs = content.filter(x => x.is_dir);
+  const files = content.filter(x => !x.is_dir && /\.(mp3|wav|flac|m4a|ape|ogg|aac)$/i.test(x.name));
+
+  list.replaceChildren();
+  if (!dirs.length && !files.length) {
+    tip.textContent = '这个文件夹是空的';
+    list.appendChild(tip);
+  }
+  dirs.forEach(d => {
+    const row = document.createElement('div');
+    row.className = 'ktv-row';
+    const t = document.createElement('span');
+    t.className = 'ktv-t';
+    t.textContent = '📁 ' + d.name;
+    row.appendChild(t);
+    row.addEventListener('click', () => plPickBrowse((plNew.dir === '/' ? '' : plNew.dir) + '/' + d.name).catch(() => {}));
+    list.appendChild(row);
+  });
+  files.slice(0, 80).forEach(f => {
+    const row = document.createElement('div');
+    row.className = 'ktv-row head';
+    const t = document.createElement('span');
+    t.className = 'ktv-t';
+    t.textContent = f.name;
+    row.appendChild(t);
+    list.appendChild(row);
+  });
+  if (stat) stat.textContent = dirs.length + ' 个文件夹 · ' + files.length + ' 首音频（可进入子文件夹，或直接选这个）';
+}
+
+async function plPickUse() {
+  const stat = document.getElementById('plNewStat');
+  if (!dd.base) { if (stat) stat.textContent = '还没连接网盘'; return; }
+  if (stat) stat.textContent = '正在列出 ' + plNew.dir + ' 的全部歌曲…';
+  const skipped = [];
+  let items = [];
+  try {
+    items = await ddListAll(plNew.dir, [], 0, skipped);
+  } catch (e) {
+    if (stat) stat.textContent = '列出失败：' + ddErrText(e);
+    return;
+  }
+  if (!items.length) { if (stat) stat.textContent = '这个文件夹里没有音频'; return; }
+  plNew.picked = items.map(it => {
+    const [a, t] = splitArtistTitle(it.name.replace(/\.[^.]+$/, ''));
+    return {
+      artist: a, title: t, tag: '', format: (it.name.split('.').pop() || '').toUpperCase(),
+      sizeMB: Math.round(it.size / 1e5) / 10, cat: '网盘', source: '网盘',
+      path: 'dd:' + it.path, davPath: it.path, remote: true,
+    };
+  });
+  if (stat) {
+    stat.textContent = '已选 ' + plNew.picked.length + ' 首（' + (plNew.dir || '/') + '）'
+      + (skipped.length ? '，跳过 ' + skipped.length + ' 个无权限目录' : '');
+  }
+  const box = document.getElementById('plNewPick');
+  if (box) box.hidden = true;
+}
+
+function plNewOk() {
+  const nameInput = document.getElementById('plNewName');
+  const dlBox = document.getElementById('plNewDl');
+  const wantDl = !!(dlBox && dlBox.checked);
+  let name = (nameInput && nameInput.value || '').trim();
+  if (!name) name = '我的歌单 ' + (lib.playlists.length + 1);
+  const picked = plNew.picked.slice();
+
+  const pl = { id: 'pl' + Date.now().toString(36), name: name.slice(0, 30), items: picked.map(snapTrack) };
+  lib.playlists.push(pl);
+  saveLib();
+  renderLibUI();
+  plNewOpen(false);
+
+  if (picked.length) {
+    phToast('已创建「' + pl.name + '」：' + picked.length + ' 首', 1, 2200);
+  } else {
+    phToast('已创建空歌单「' + pl.name + '」', 1, 1800);
+  }
+
+  if (wantDl && picked.length) {
+    if (!dd.base) {
+      phToast('还没连接网盘，无法下载到本地', undefined, 2600);
+    } else {
+      const room = Math.max(0, 1000 - ddCache.stats.count);
+      const list = picked.slice(0, room);
+      if (!list.length) {
+        phToast('本地缓存已满（1000 首），先到设置里清一点', undefined, 2600);
+      } else {
+        ddCache.bulk = { total: list.length, done: 0 };
+        list.forEach(t => ddCacheQueue(t));
+        if (list.length < picked.length) {
+          phToast('缓存上限 1000 首，本次只下载前 ' + list.length + ' 首', undefined, 2800);
+        }
+      }
+    }
+  }
+
+  setView('pl', pl.id);
+}
+
+(() => {
+  const close = document.getElementById('plNewClose');
+  if (close) close.addEventListener('click', () => plNewOpen(false));
+  const pick = document.getElementById('plNewPick');
+  if (pick) pick.addEventListener('click', () => {
+    const box = document.getElementById('plNewPick');
+    if (box && !box.hidden) { box.hidden = true; return; }
+    plPickBrowse('/').catch(() => {});
+  });
+  const up = document.getElementById('plPickUp');
+  if (up) up.addEventListener('click', () => {
+    const parent = plNew.dir.replace(/\/[^/]+$/, '') || '/';
+    plPickBrowse(parent).catch(() => {});
+  });
+  const use = document.getElementById('plPickUse');
+  if (use) use.addEventListener('click', () => plPickUse().catch(() => {}));
+  const ok = document.getElementById('plNewOk');
+  if (ok) ok.addEventListener('click', plNewOk);
+
+  document.addEventListener('click', (ev) => {
+    const t = ev.target;
+    if (!t || !t.closest) return;
+    const pop = document.getElementById('plNewPop');
+    if (pop && !pop.hidden && !t.closest('#plNewPop') && !t.closest('[data-act="newpl"]')) plNewOpen(false);
   });
 })();
