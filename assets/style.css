@@ -1528,8 +1528,10 @@ input, textarea, .settings input, .settings textarea, #diagText {
 .pl-pick .pl-dir .chev { margin-left: auto; color: var(--dim); font-size: 16px; }
 .pl-pick .pl-empty { padding: 14px 4px; color: var(--dim); font-size: 12px; }
 /* 选择按钮和列表分开，避免误触 */
-.pl-pick-foot { margin-top: 10px; padding-top: 10px; border-top: 1px solid #222228; }
-.pl-pick-foot .text-btn { width: 100%; padding: 12px; font-size: 14px; }
+.pl-pick { padding-bottom: 6px; }
+.pl-pick-foot { margin-top: 18px; padding-top: 14px; border-top: 1px solid #222228; }
+.pl-pick-foot .text-btn { width: 100%; padding: 13px; font-size: 14px; }
+.pl-pick .ktv-list { margin-bottom: 2px; }
 .pl-opt { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--dim); margin: 8px 0; }
 .pl-opt input { width: 16px; height: 16px; }
 .pl-actions { display: flex; gap: 8px; justify-content: flex-end; }

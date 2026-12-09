@@ -7274,7 +7274,7 @@ function queueOpen(show) {
 /* ============================================================
    新建歌单：可指定网盘文件夹的全部歌曲，可选全部下载到本地
    ============================================================ */
-const plNew = { dir: '/', picked: [] };
+const plNew = { dir: '/', picked: [], pending: null, pendingDir: '' };
 
 function plNewOpen(show) {
   const pop = document.getElementById('plNewPop');
@@ -7292,13 +7292,16 @@ function plNewOpen(show) {
   if (stat) stat.textContent = dd.base ? '可以直接导入网盘一个文件夹里的全部歌曲' : '还没连接网盘；可以先建空歌单，或去设置 → 网盘连接';
   if (pick) pick.hidden = true;
   if (dl) dl.checked = false;
-  setTimeout(() => { try { name && name.focus(); } catch (e) {} }, 60);
+  const ver = document.getElementById('plNewVer');
+  if (ver) ver.textContent = RUN_VER ? ('版本 ' + RUN_VER) : '';
+  /* 不再自动聚焦歌单名：手机上键盘会立刻弹起，把面板挤变形，点哪都容易点错 */
 }
 
 async function plPickBrowse(dir) {
   const stat = document.getElementById('plNewStat');
   if (!dd.base) { if (stat) stat.textContent = '还没连接网盘：设置 → 网盘 → 连接'; return; }
   plNew.dir = dir || '/';
+  try { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); } catch (e) {}
   const pathBox = document.getElementById('plPickPath');
   const list = document.getElementById('plPickList');
   const box = document.getElementById('plNewPick');
@@ -7356,11 +7359,29 @@ async function plPickBrowse(dir) {
     stat.textContent = (plNew.dir || '/') + '：本层 ' + files.length + ' 首音频'
       + (dirs.length ? ' · ' + dirs.length + ' 个子文件夹（点文件夹进入）' : '');
   }
+  plNew.pending = null;
+  plNew.pendingDir = '';
+  const useBtn = document.getElementById('plPickUse');
+  if (useBtn) useBtn.textContent = '✓ 选择「' + (plNew.dir || '/') + '」及其子文件夹';
 }
 
 async function plPickUse() {
   const stat = document.getElementById('plNewStat');
+  const useBtn = document.getElementById('plPickUse');
   if (!dd.base) { if (stat) stat.textContent = '还没连接网盘'; return; }
+
+  /* 防误触：第一次点只是“列出并询问”，再点一次才真的导入 */
+  if (plNew.pending && plNew.pendingDir === plNew.dir) {
+    const picked = plNew.pending;
+    plNew.pending = null;
+    plNew.pendingDir = '';
+    plNew.picked = picked;
+    if (stat) stat.textContent = '已选 ' + picked.length + ' 首（' + (plNew.dir || '/') + '）';
+    const box0 = document.getElementById('plNewPick');
+    if (box0) box0.hidden = true;
+    return;
+  }
+
   if (stat) stat.textContent = '正在列出 ' + plNew.dir + ' 的全部歌曲…';
   const skipped = [];
   let items = [];
@@ -7379,12 +7400,15 @@ async function plPickUse() {
       path: 'dd:' + it.path, davPath: it.path, remote: true,
     };
   });
+  plNew.pending = plNew.picked;
+  plNew.picked = [];
+  plNew.pendingDir = plNew.dir;
   if (stat) {
-    stat.textContent = '已选 ' + plNew.picked.length + ' 首（' + (plNew.dir || '/') + '）'
-      + (skipped.length ? '，跳过 ' + skipped.length + ' 个无权限目录' : '');
+    stat.textContent = '将导入 ' + plNew.pending.length + ' 首（' + (plNew.dir || '/') + '）'
+      + (skipped.length ? '，跳过 ' + skipped.length + ' 个无权限目录' : '')
+      + ' —— 确认无误请再点一次下面的按钮';
   }
-  const box = document.getElementById('plNewPick');
-  if (box) box.hidden = true;
+  if (useBtn) useBtn.textContent = '✓ 确认导入 ' + plNew.pending.length + ' 首';
 }
 
 function plNewOk() {
