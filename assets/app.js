@@ -7274,7 +7274,7 @@ function queueOpen(show) {
 /* ============================================================
    新建歌单：可指定网盘文件夹的全部歌曲，可选全部下载到本地
    ============================================================ */
-const plNew = { dir: '/', picked: [], pending: null, pendingDir: '', navAt: 0 };
+const plNew = { dir: '/', picked: [], pending: null, pendingDir: '', navAt: 0, sel: '' };
 
 function plNewOpen(show) {
   const pop = document.getElementById('plNewPop');
@@ -7301,6 +7301,7 @@ async function plPickBrowse(dir) {
   const stat = document.getElementById('plNewStat');
   if (!dd.base) { if (stat) stat.textContent = '还没连接网盘：设置 → 网盘 → 连接'; return; }
   plNew.dir = dir || '/';
+  plNew.sel = '';
   plNew.navAt = Date.now();          // 刚进入目录，短时间内不响应「选择」，防止连点误触
   try { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); } catch (e) {}
   const pathBox = document.getElementById('plPickPath');
@@ -7338,6 +7339,8 @@ async function plPickBrowse(dir) {
   dirs.forEach(d => {
     const row = document.createElement('div');
     row.className = 'ktv-row pl-dir';
+    row.dataset.name = d.name;
+    if (plNew.sel === d.name) row.classList.add('sel');
     const t = document.createElement('span');
     t.className = 'ktv-t';
     const ic = document.createElement('span');
@@ -7347,13 +7350,20 @@ async function plPickBrowse(dir) {
     nm.style.overflow = 'hidden';
     nm.style.textOverflow = 'ellipsis';
     nm.style.whiteSpace = 'nowrap';
-    const chev = document.createElement('span');
-    chev.className = 'chev';
-    chev.textContent = '›';
-    t.append(ic, nm, chev);
+    t.append(ic, nm);
     row.appendChild(t);
-    row.title = '进入 ' + d.name;
-    row.addEventListener('click', () => plPickBrowse((plNew.dir === '/' ? '' : plNew.dir) + '/' + d.name).catch(() => {}));
+    row.addEventListener('click', () => {
+      plNew.sel = (plNew.sel === d.name) ? '' : d.name;
+      document.querySelectorAll('#plPickList .pl-dir').forEach(x => {
+        x.classList.toggle('sel', x.dataset.name === plNew.sel);
+      });
+      const st = document.getElementById('plNewStat');
+      if (st) {
+        st.textContent = plNew.sel
+          ? '已选中「' + plNew.sel + '」—— 按「↓ 下一级」进入，或按下面的「选择当前文件夹」直接用这一层'
+          : ((plNew.dir || '/') + '：本层 ' + files.length + ' 首音频' + (dirs.length ? ' · ' + dirs.length + ' 个子文件夹' : ''));
+      }
+    });
     list.appendChild(row);
   });
   if (stat) {
@@ -7457,10 +7467,12 @@ function plNewOk() {
 (() => {
   const close = document.getElementById('plNewClose');
   if (close) close.addEventListener('click', () => plNewOpen(false));
-  const pick = document.getElementById('plNewPick');
-  if (pick) pick.addEventListener('click', () => {
+  /* 注意：这里是按钮 plNewPickBtn；容器本身叫 plNewPick。
+     两个同名的话事件会绑到整个列表容器上，点文件夹行会被拦截（曾经踩过）。 */
+  const pickBtn = document.getElementById('plNewPickBtn');
+  if (pickBtn) pickBtn.addEventListener('click', () => {
     const box = document.getElementById('plNewPick');
-    if (box && !box.hidden) { box.hidden = true; return; }
+    if (box && !box.hidden) { box.hidden = true; return; }   // 再点一次收起
     plPickBrowse('/').catch(() => {});
   });
   const up = document.getElementById('plPickUp');
@@ -7470,6 +7482,16 @@ function plNewOk() {
   });
   const home = document.getElementById('plPickHome');
   if (home) home.addEventListener('click', () => plPickBrowse('/').catch(() => {}));
+  const down = document.getElementById('plPickDown');
+  if (down) down.addEventListener('click', () => {
+    const st = document.getElementById('plNewStat');
+    if (!plNew.sel) {
+      if (st) st.textContent = '先在列表里点一下文件夹（会高亮），再按「↓ 下一级」';
+      return;
+    }
+    const next = (plNew.dir === '/' ? '' : plNew.dir) + '/' + plNew.sel;
+    plPickBrowse(next).catch(() => {});
+  });
   const use = document.getElementById('plPickUse');
   if (use) use.addEventListener('click', () => plPickUse().catch(() => {}));
   const ok = document.getElementById('plNewOk');

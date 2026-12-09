@@ -1552,7 +1552,8 @@ input, textarea, .settings input, .settings textarea, #diagText {
 /* 文件夹行做大：整行可点进入下一级，不容易点错 */
 .pl-pick .pl-dir { min-height: 46px; padding: 12px 14px; font-size: 14px; }
 .pl-pick .pl-dir .ktv-t { display: flex; align-items: center; gap: 8px; }
-.pl-pick .pl-dir .chev { margin-left: auto; color: var(--dim); font-size: 16px; }
+.pl-pick .pl-dir.sel { border-color: var(--accent); background: #1c1c23; }
+.pl-pick .pl-dir.sel .ktv-t { color: var(--accent); }
 .pl-pick .pl-empty { padding: 14px 4px; color: var(--dim); font-size: 12px; }
 /* 选择按钮和列表分开，避免误触 */
 .pl-pick { padding-bottom: 6px; }
@@ -2084,6 +2085,7 @@ input, textarea, .settings input, .settings textarea, #diagText {
     <div class="pl-pick" id="plNewPick" hidden>
       <div class="dav-bar">
         <button class="text-btn" id="plPickUp">↑ 上一级</button>
+        <button class="text-btn" id="plPickDown">↓ 下一级</button>
         <button class="text-btn" id="plPickHome">⤒ 根目录</button>
         <span id="plPickPath">/</span>
       </div>
@@ -2096,7 +2098,7 @@ input, textarea, .settings input, .settings textarea, #diagText {
     <label class="pl-opt"><input type="checkbox" id="plNewDl"> 同时下载到本地（离线也能听）</label>
   </div>
   <div class="pl-actions">
-    <button class="text-btn" id="plNewPick">从网盘文件夹导入</button>
+    <button class="text-btn" id="plNewPickBtn">从网盘文件夹导入</button>
     <button class="text-btn on" id="plNewOk">创建歌单</button>
   </div>
 </div>
@@ -9755,7 +9757,7 @@ function queueOpen(show) {
 /* ============================================================
    新建歌单：可指定网盘文件夹的全部歌曲，可选全部下载到本地
    ============================================================ */
-const plNew = { dir: '/', picked: [], pending: null, pendingDir: '', navAt: 0 };
+const plNew = { dir: '/', picked: [], pending: null, pendingDir: '', navAt: 0, sel: '' };
 
 function plNewOpen(show) {
   const pop = document.getElementById('plNewPop');
@@ -9782,6 +9784,7 @@ async function plPickBrowse(dir) {
   const stat = document.getElementById('plNewStat');
   if (!dd.base) { if (stat) stat.textContent = '还没连接网盘：设置 → 网盘 → 连接'; return; }
   plNew.dir = dir || '/';
+  plNew.sel = '';
   plNew.navAt = Date.now();          // 刚进入目录，短时间内不响应「选择」，防止连点误触
   try { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); } catch (e) {}
   const pathBox = document.getElementById('plPickPath');
@@ -9819,6 +9822,8 @@ async function plPickBrowse(dir) {
   dirs.forEach(d => {
     const row = document.createElement('div');
     row.className = 'ktv-row pl-dir';
+    row.dataset.name = d.name;
+    if (plNew.sel === d.name) row.classList.add('sel');
     const t = document.createElement('span');
     t.className = 'ktv-t';
     const ic = document.createElement('span');
@@ -9828,13 +9833,20 @@ async function plPickBrowse(dir) {
     nm.style.overflow = 'hidden';
     nm.style.textOverflow = 'ellipsis';
     nm.style.whiteSpace = 'nowrap';
-    const chev = document.createElement('span');
-    chev.className = 'chev';
-    chev.textContent = '›';
-    t.append(ic, nm, chev);
+    t.append(ic, nm);
     row.appendChild(t);
-    row.title = '进入 ' + d.name;
-    row.addEventListener('click', () => plPickBrowse((plNew.dir === '/' ? '' : plNew.dir) + '/' + d.name).catch(() => {}));
+    row.addEventListener('click', () => {
+      plNew.sel = (plNew.sel === d.name) ? '' : d.name;
+      document.querySelectorAll('#plPickList .pl-dir').forEach(x => {
+        x.classList.toggle('sel', x.dataset.name === plNew.sel);
+      });
+      const st = document.getElementById('plNewStat');
+      if (st) {
+        st.textContent = plNew.sel
+          ? '已选中「' + plNew.sel + '」—— 按「↓ 下一级」进入，或按下面的「选择当前文件夹」直接用这一层'
+          : ((plNew.dir || '/') + '：本层 ' + files.length + ' 首音频' + (dirs.length ? ' · ' + dirs.length + ' 个子文件夹' : ''));
+      }
+    });
     list.appendChild(row);
   });
   if (stat) {
@@ -9938,10 +9950,12 @@ function plNewOk() {
 (() => {
   const close = document.getElementById('plNewClose');
   if (close) close.addEventListener('click', () => plNewOpen(false));
-  const pick = document.getElementById('plNewPick');
-  if (pick) pick.addEventListener('click', () => {
+  /* 注意：这里是按钮 plNewPickBtn；容器本身叫 plNewPick。
+     两个同名的话事件会绑到整个列表容器上，点文件夹行会被拦截（曾经踩过）。 */
+  const pickBtn = document.getElementById('plNewPickBtn');
+  if (pickBtn) pickBtn.addEventListener('click', () => {
     const box = document.getElementById('plNewPick');
-    if (box && !box.hidden) { box.hidden = true; return; }
+    if (box && !box.hidden) { box.hidden = true; return; }   // 再点一次收起
     plPickBrowse('/').catch(() => {});
   });
   const up = document.getElementById('plPickUp');
@@ -9951,6 +9965,16 @@ function plNewOk() {
   });
   const home = document.getElementById('plPickHome');
   if (home) home.addEventListener('click', () => plPickBrowse('/').catch(() => {}));
+  const down = document.getElementById('plPickDown');
+  if (down) down.addEventListener('click', () => {
+    const st = document.getElementById('plNewStat');
+    if (!plNew.sel) {
+      if (st) st.textContent = '先在列表里点一下文件夹（会高亮），再按「↓ 下一级」';
+      return;
+    }
+    const next = (plNew.dir === '/' ? '' : plNew.dir) + '/' + plNew.sel;
+    plPickBrowse(next).catch(() => {});
+  });
   const use = document.getElementById('plPickUse');
   if (use) use.addEventListener('click', () => plPickUse().catch(() => {}));
   const ok = document.getElementById('plNewOk');

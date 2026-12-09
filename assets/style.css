@@ -1541,7 +1541,8 @@ input, textarea, .settings input, .settings textarea, #diagText {
 /* 文件夹行做大：整行可点进入下一级，不容易点错 */
 .pl-pick .pl-dir { min-height: 46px; padding: 12px 14px; font-size: 14px; }
 .pl-pick .pl-dir .ktv-t { display: flex; align-items: center; gap: 8px; }
-.pl-pick .pl-dir .chev { margin-left: auto; color: var(--dim); font-size: 16px; }
+.pl-pick .pl-dir.sel { border-color: var(--accent); background: #1c1c23; }
+.pl-pick .pl-dir.sel .ktv-t { color: var(--accent); }
 .pl-pick .pl-empty { padding: 14px 4px; color: var(--dim); font-size: 12px; }
 /* 选择按钮和列表分开，避免误触 */
 .pl-pick { padding-bottom: 6px; }
