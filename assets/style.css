@@ -1518,6 +1518,22 @@ input, textarea, .settings input, .settings textarea, #diagText {
 .update-chip:active { transform: translateX(-50%) scale(.96); }
 
 /* ---------- 新建歌单（整目录导入） ---------- */
+/* 新建歌单面板：内容放进可滚动的 body，底部操作行固定，绝不超出面板 */
+.pl-new:not([hidden]) { max-height: 86vh; overflow: hidden; }
+.pl-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+/* 目录树吃掉剩余高度，自己滚；「选择」按钮始终贴在它下面 */
+.pl-new .pl-pick { flex: 1 1 auto; min-height: 0; }
+.pl-new .pl-pick #plPickList { flex: 1 1 auto; min-height: 110px; max-height: none; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.pl-new .pl-actions { flex: 0 0 auto; padding-top: 10px; border-top: 1px solid #222228; margin-top: 10px; }
+.pl-new .pl-pick .ktv-list { max-height: none; overflow: visible; }
+.pl-ver { font-size: 11px; color: var(--dim); opacity: .7; margin-top: 6px; text-align: right; }
 .pl-pick { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
 .pl-pick .dav-bar { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--dim); flex-wrap: wrap; }
 .pl-pick .dav-bar #plPickPath { flex: 1 1 100%; font-size: 11px; color: var(--dim2, var(--dim)); word-break: break-all; }
@@ -1535,3 +1551,9 @@ input, textarea, .settings input, .settings textarea, #diagText {
 .pl-opt { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--dim); margin: 8px 0; }
 .pl-opt input { width: 16px; height: 16px; }
 .pl-actions { display: flex; gap: 8px; justify-content: flex-end; }
+
+/* 新建歌单：手机上更高，且底部操作行始终可见 */
+@media (max-width: 820px) {
+  #plNewPop:not([hidden]) { max-height: 84vh; }
+  #plNewPop .pl-pick .ktv-list { max-height: none; }
+}

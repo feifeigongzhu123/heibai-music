@@ -7,9 +7,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>黑白音乐</title>
-<link rel="manifest" href="manifest.webmanifest?v=20261209222644">
+<link rel="manifest" href="manifest.webmanifest?v=20261209223452">
 <link rel="apple-touch-icon" href="assets/icon-180.png">
-<link rel="stylesheet" href="assets/style.css?v=20261209222644">
+<link rel="stylesheet" href="assets/style.css?v=20261209223452">
 </head>
 <body>
 <header class="topbar">
@@ -513,26 +513,28 @@
 <audio id="audio" preload="metadata" crossorigin="anonymous"></audio>
 <input id="filePicker" type="file" accept="audio/*,.mp3,.wav,.flac,.m4a,.ape,.ogg" multiple hidden>
   <input id="folderPicker" type="file" webkitdirectory directory multiple hidden>
-<div class="ktv-pop" id="plNewPop" hidden>
+<div class="ktv-pop pl-new" id="plNewPop" hidden>
   <div class="settings-head">
     <span>新建歌单</span>
     <button class="lyrics-close" id="plNewClose" title="关闭">✕</button>
   </div>
-  <input id="plNewName" class="set-input" type="text" autocomplete="off" spellcheck="false" placeholder="歌单名字，如：睡前循环">
-  <div class="ktv-stat" id="plNewStat">可以直接导入网盘一个文件夹里的全部歌曲</div>
-  <div class="pl-pick" id="plNewPick" hidden>
-    <div class="dav-bar">
-      <button class="text-btn" id="plPickUp">↑ 上一级</button>
-      <button class="text-btn" id="plPickHome">⤒ 根目录</button>
-      <span id="plPickPath">/</span>
+  <div class="pl-body" id="plNewBody">
+    <input id="plNewName" class="set-input" type="text" autocomplete="off" spellcheck="false" placeholder="歌单名字，如：睡前循环">
+    <div class="ktv-stat" id="plNewStat">可以直接导入网盘一个文件夹里的全部歌曲</div>
+    <div class="pl-pick" id="plNewPick" hidden>
+      <div class="dav-bar">
+        <button class="text-btn" id="plPickUp">↑ 上一级</button>
+        <button class="text-btn" id="plPickHome">⤒ 根目录</button>
+        <span id="plPickPath">/</span>
+      </div>
+      <div class="ktv-list" id="plPickList"></div>
+      <div class="pl-pick-foot">
+        <button class="text-btn on" id="plPickUse">✓ 选择当前文件夹（含子文件夹）</button>
+        <div class="pl-ver" id="plNewVer"></div>
+      </div>
     </div>
-    <div class="ktv-list" id="plPickList"></div>
-    <div class="pl-pick-foot">
-      <button class="text-btn on" id="plPickUse">✓ 选择当前文件夹（含子文件夹）</button>
-      <div class="pl-ver" id="plNewVer"></div>
-    </div>
+    <label class="pl-opt"><input type="checkbox" id="plNewDl"> 同时下载到本地（离线也能听）</label>
   </div>
-  <label class="pl-opt"><input type="checkbox" id="plNewDl"> 同时下载到本地（离线也能听）</label>
   <div class="pl-actions">
     <button class="text-btn" id="plNewPick">从网盘文件夹导入</button>
     <button class="text-btn on" id="plNewOk">创建歌单</button>
@@ -568,8 +570,8 @@
   </div>
 </div>
 
-<script src="assets/fx-core.js?v=20261209222644"></script>
-<script src="assets/vendor/hb-pinyin.js?v=20261209222644"></script>
-<script src="assets/app.js?v=20261209222644"></script>
+<script src="assets/fx-core.js?v=20261209223452"></script>
+<script src="assets/vendor/hb-pinyin.js?v=20261209223452"></script>
+<script src="assets/app.js?v=20261209223452"></script>
 </body>
 </html>

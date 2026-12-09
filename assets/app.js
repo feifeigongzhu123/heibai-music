@@ -7274,7 +7274,7 @@ function queueOpen(show) {
 /* ============================================================
    新建歌单：可指定网盘文件夹的全部歌曲，可选全部下载到本地
    ============================================================ */
-const plNew = { dir: '/', picked: [], pending: null, pendingDir: '' };
+const plNew = { dir: '/', picked: [], pending: null, pendingDir: '', navAt: 0 };
 
 function plNewOpen(show) {
   const pop = document.getElementById('plNewPop');
@@ -7301,6 +7301,7 @@ async function plPickBrowse(dir) {
   const stat = document.getElementById('plNewStat');
   if (!dd.base) { if (stat) stat.textContent = '还没连接网盘：设置 → 网盘 → 连接'; return; }
   plNew.dir = dir || '/';
+  plNew.navAt = Date.now();          // 刚进入目录，短时间内不响应「选择」，防止连点误触
   try { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); } catch (e) {}
   const pathBox = document.getElementById('plPickPath');
   const list = document.getElementById('plPickList');
@@ -7369,6 +7370,7 @@ async function plPickUse() {
   const stat = document.getElementById('plNewStat');
   const useBtn = document.getElementById('plPickUse');
   if (!dd.base) { if (stat) stat.textContent = '还没连接网盘'; return; }
+  if (Date.now() - (plNew.navAt || 0) < 600) return;   // 刚点开目录时的连带点击不算
 
   /* 防误触：第一次点只是“列出并询问”，再点一次才真的导入 */
   if (plNew.pending && plNew.pendingDir === plNew.dir) {
